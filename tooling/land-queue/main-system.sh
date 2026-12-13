@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# main-system.sh: the nightly SYSTEM project on main (lead for the owner, 2026-12-13: the onboarding reds sat unseen on
-# main for a week, because main-check runs only the unit project and nothing ran the system tests after a push). Once a
-# night (cron on the queue host) it checks out main's tip in its own worktree of the queue's bare repo, runs
+# main-system.sh: the SYSTEM project on main, on demand (lead for the owner, 2026-12-13: the onboarding reds sat unseen
+# on main for a week, because main-check runs only the unit project and nothing ran the system tests after a push; the
+# owner runs it now and then with `landq.sh system-run`, nothing schedules it). It checks out main's tip in its own
+# worktree of the queue's bare repo, runs
 # `node --run test:remote -- system` there (sharded over the fleet test workers; this host only packs and ships the
 # snapshot), and on a complete run:
 #   - writes the red test ids to <fleet>/main-system/reds.txt (main-check carries them into every known-reds rebuild),

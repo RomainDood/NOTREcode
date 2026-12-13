@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# main-system-stub.sh [<main-system.sh>]: the nightly system run on main. A complete run records main's system reds,
+# main-system-stub.sh [<main-system.sh>]: the on-demand system run on main (landq.sh system-run). A complete run records main's system reds,
 # merges them into every lander's known reds (never a when=unreachable host) and names the new ones; the same main is
 # not run twice; an incomplete run changes nothing. Fake node/pnpm/ssh/dshx stand in for test:remote and the landers
 # (ssh runs the remote script here, against lander.conf files in this folder); nothing leaves this folder.

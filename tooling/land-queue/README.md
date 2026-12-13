@@ -109,8 +109,8 @@ flags, or from an explicit variable. A missing file or key is an error that name
    `<fleet>/main-check.log` with the flag that fixes it, and every gate's verdict says `test map N commits behind main`
    once the map is more than `LAND_MAP_STALE` commits (20) old, or names a map with no sha or an unknown one.
    `test/main-check-stub.sh` and `test/map-age-stub.sh [<land-git.sh>]` prove both.
-   `main-system.sh` is the nightly `system` project on main (cron on the queue host, `LANDQ_CONFIG=<landq.conf>`): it
-   runs `node --run test:remote -- system` on main's tip from its own worktree of `repo=` (optional
+   `landq.sh system-run` runs `main-system.sh`, the `system` project on main, when the owner asks for it (nothing
+   schedules it; `LANDQ_CONFIG=<landq.conf>`): it runs `node --run test:remote -- system` on main's tip from its own worktree of `repo=` (optional
    `--main-system-workers <test-workers.json>`), writes the reds to `<fleet>/main-system/reds.txt`, merges them into
    every lander's known reds so a gate counts them as already red on main, and names new ones to the main-check leads
    and notify log; main-check carries the file into each rebuild. An incomplete run changes nothing.

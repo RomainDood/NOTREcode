@@ -212,7 +212,7 @@ const program = Effect.gen(function* () {
     ssh: Config.String('NOTRECODE_TEST_REMOTE_SSH').pipe(Config.withDefault('')),
     // A test run needs its snapshot and one node_modules tree, not the room fleet's general 8 GB floor keeps for any job.
     minFreeDiskMb: Config.Number('NOTRECODE_TEST_REMOTE_MIN_FREE_DISK_MB').pipe(Config.withDefault(4096)),
-    // The whole system project on main overnight (tooling/land-queue/main-system.sh) outlasts a working-day shard.
+    // The whole system project on main (landq.sh system-run, tooling/land-queue/main-system.sh) outlasts a working-day shard.
     shardMinutes: Config.Number('NOTRECODE_TEST_REMOTE_SHARD_MINUTES').pipe(Config.withDefault(30)),
   })
   // The one file that carries the same list: untracked, so which machines a run reaches never lands in the repository.

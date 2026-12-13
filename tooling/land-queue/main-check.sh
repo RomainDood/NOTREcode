@@ -53,6 +53,19 @@ run_unit() {
       && LANDER_CONFIG=$(printf %q "$LANDER_CONF") SHARD_RESERVE=$(printf %q "$RESERVE") bash tooling/land-shard/shard-unit.sh \"\$W\" \"\$O\" --tag main-check --record >\"\$O.out\" 2>&1
     echo rc=\$?" >"$OUT/remote.rc" 2>&1
 }
+# run_system <sha> <file>...: the system files the landings since the last check changed, on main, sharded as the
+# `system` project two workers a host. A gate runs no system file over its 180 s cap nor what does not fit its wall
+# (land-git.sh system_tests): this is where those run. Writes $OUT/system-<sha>.log, or nothing when no shard completed.
+run_system() {
+  local sha=$1; shift
+  on_lander "set -u; W=$(printf %q "$MWT"); O=$(printf %q "$MOUT")-system; cd \"\$W\" && printf '%s\n' $* >\"\$O.files\" \
+    && LANDER_CONFIG=$(printf %q "$LANDER_CONF") SHARD_RESERVE=$(printf %q "$RESERVE") SHARD_PROJECT=system SHARD_WORKER_CAP=2 \
+      SHARD_FILES=\"\$O.files\" SHARD_DURATIONS=\"\$LANDER_TEST_MAP/system-results.json\" bash tooling/land-shard/shard-unit.sh \"\$W\" \"\$O\" --tag main-check-system >\"\$O.out\" 2>&1
+    echo rc=\$?" >"$OUT/system.rc" 2>&1
+  scp -q "$LANDER:$MOUT-system/tests.log" "$OUT/system-$sha.log" 2>/dev/null || rm -f "$OUT/system-$sha.log"
+  grep -q 'rc=75' "$OUT/system.rc" && rm -f "$OUT/system-$sha.log"
+  return 0
+}
 while [ -e "$OUT/.pending" ]; do
   rm -f "$OUT/.pending"
   sha=$(git --git-dir="$R" ls-remote origin refs/heads/main | cut -f1)
@@ -79,13 +92,29 @@ while [ -e "$OUT/.pending" ]; do
   if ! [ -s "$OUT/reds-$sha.txt" ] && echo "$total" | grep -q failed; then
     echo "main-check ${sha:0:12}: summary says failed but no test id was read ($total); known reds kept"; continue
   fi
-  # Known reds rebuilt from this run alone, installed after every complete run even when main moved on (2026-12-07: a
+  # The system files changed since the last check (a gate may have left them to this run), and the system rows this run
+  # does not recheck: a system red stays listed until a run of its file says otherwise.
+  prev=$(cat "$OUT/last-sha" 2>/dev/null)
+  sysfiles=$( [ -n "$prev" ] && git --git-dir="$R" diff --name-only --diff-filter=AM "$prev" "$sha" -- '*.system.test.ts' 2>/dev/null | tr '\n' ' ')
+  : >"$OUT/system-checked.txt"; : >"$OUT/system-reds.txt"
+  if [ -n "${sysfiles// /}" ]; then
+    run_system "$sha" $sysfiles
+    if [ -f "$OUT/system-$sha.log" ] && sed 's/\x1b\[[0-9;]*m//g' "$OUT/system-$sha.log" | grep -qE '^ +Test Files '; then
+      printf '%s\n' $sysfiles >"$OUT/system-checked.txt"
+      sed 's/\x1b\[[0-9;]*m//g' "$OUT/system-$sha.log" | grep -E '^ FAIL ' | sed -E 's/^ FAIL +(\|?[a-z]+\|? +)?//; s/ +\[ [^]]* \]$//; s/ +[0-9]+ms$//' \
+        | grep -E '^[^ ]+\.test\.[cm]?[jt]sx?( > |$)' | sort -u >"$OUT/system-reds.txt"
+    else echo "main-check ${sha:0:12}: the system run of $sysfiles did not complete; its files stay unchecked"; fi
+  fi
+  { on_lander 'cat "${LANDER_KNOWN_REDS:-/dev/null}" 2>/dev/null' </dev/null | sed -n 's/^red //p'; cat main-system/reds.txt 2>/dev/null; } | grep -E '^[^ ]+\.system\.test\.[cm]?[jt]sx?( > |$)' \
+    | awk -v checkedfile="$OUT/system-checked.txt" 'BEGIN { while ((getline l < checkedfile) > 0) C[l] = 1 } { f = $0; sub(/ > .*/, "", f); if (!(f in C)) print }' >"$OUT/system-carried.txt"
+  # Known reds rebuilt from this run, installed after every complete run even when main moved on (2026-12-07: a
   # carried-forward list grew to 107 rows on a green main). On a newer main the lander rechecks a failing file there.
-  # The last nightly system run's reds ride along (main-system.sh): this run checks the unit project only.
-  { printf 'main %s %s\nchecked *\n' "$sha" "$(date '+%F %T')"; cat "$OUT/reds-$sha.txt" main-system/reds.txt 2>/dev/null | awk '!seen[$0]++' | sed 's/^/red /'; } >"$OUT/known-reds.next"
+  # The last on-demand system run's reds (landq.sh system-run, main-system.sh) ride along with the rows above.
+  { printf 'main %s %s\nchecked *\n' "$sha" "$(date '+%F %T')"; sed 's/^/checked /' "$OUT/system-checked.txt"
+    cat "$OUT/reds-$sha.txt" "$OUT/system-reds.txt" "$OUT/system-carried.txt" | awk '!seen[$0]++' | sed 's/^/red /'; } >"$OUT/known-reds.next"
   if on_lander '[ -n "${LANDER_KNOWN_REDS:-}" ] && cat >"$LANDER_KNOWN_REDS"' <"$OUT/known-reds.next"; then cp "$OUT/known-reds.next" known-reds.txt
   else echo "main-check: no LANDER_KNOWN_REDS in $LANDER:$LANDER_CONF (tooling/land-queue/setup-lander.sh); known reds not installed"; fi
-  prev=$(cat "$OUT/last-sha" 2>/dev/null); green=$(cat "$OUT/last-green" 2>/dev/null)
+  green=$(cat "$OUT/last-green" 2>/dev/null)
   new=$( [ -n "$prev" ] && grep -vxF -f "$OUT/reds-$prev.txt" "$OUT/reds-$sha.txt" 2>/dev/null)
   if [ -n "$new" ]; then
     landed=$(git --git-dir="$R" log --format='%h %s' "${green:-$prev}..$sha" 2>/dev/null | head -30)

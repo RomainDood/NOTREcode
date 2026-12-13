@@ -511,6 +511,73 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   plain_run tests $(cat "$G/extra.files"); extra_done $?
 }
 
+# The system step (owner, 2026-12-13: no gate takes more than 10 minutes; l-sysred-0's system step took 896 s, 889 of them
+# one file on cachyos with two local workers). Its files are the bundle smoke and the stack's own system files, weighed
+# by $LANDER_TEST_MAP/system-results.json, which every system run here updates (an unknown file counts
+# LAND_SYSTEM_UNKNOWN seconds, 120). A file over LAND_SYSTEM_FILE_MAX (180) never runs in a gate, and the files that do
+# not fit LAND_SYSTEM_WALL (420) wall seconds, longest first over two workers per shard host, are cut; both are named in
+# the verdict and main-check runs them on main after the push (it runs every system file a landing changed). A plan that
+# fits two local workers runs here; a longer one runs sharded with shard-unit.sh, two workers per host.
+SYSTEM_RESULTS=$LANDER_TEST_MAP/system-results.json
+SYSTEM_FILE_MAX=${LAND_SYSTEM_FILE_MAX:-180}; SYSTEM_WALL=${LAND_SYSTEM_WALL:-420}; SYSTEM_UNKNOWN=${LAND_SYSTEM_UNKNOWN:-120}
+system_plan() { # system_plan <lanes> <file>... → `run|slow|cut <file> <seconds>` lines, then `wall <seconds>`
+  node -e '
+    const fs = require("fs"); const [results, fileMax, wall, unknown, lanes, ...files] = process.argv.slice(1)
+    let known = {}; try { known = JSON.parse(fs.readFileSync(results, "utf8")).projects.system.files } catch {}
+    const secs = (f) => Math.round((known[f]?.duration ?? Number(unknown) * 1000) / 1000)
+    const ends = Array(Number(lanes)).fill(0)
+    for (const f of [...new Set(files)].sort((a, b) => secs(b) - secs(a))) {
+      if (secs(f) > Number(fileMax)) { console.log(`slow ${f} ${secs(f)}`); continue }
+      const i = ends.indexOf(Math.min(...ends))
+      if (ends[i] + secs(f) > Number(wall)) { console.log(`cut ${f} ${secs(f)}`); continue }
+      ends[i] += secs(f); console.log(`run ${f} ${secs(f)}`)
+    }
+    console.log(`wall ${Math.max(...ends)}`)' "$SYSTEM_RESULTS" "$SYSTEM_FILE_MAX" "$SYSTEM_WALL" "$SYSTEM_UNKNOWN" "$@"
+}
+system_record() { # system_record <log>...: each file's measured milliseconds into system-results.json
+  [ -n "${LANDER_TEST_MAP:-}" ] || return 0
+  mkdir -p "$LANDER_TEST_MAP"
+  sed 's/\x1b\[[0-9;]*m//g' "$@" 2>/dev/null | sed -nE 's/^(\[[^]]*\] )? +(✓|❯|×) +(\|?system\|? +)?([^ ]+\.system\.test\.[cm]?[jt]sx?) .* ([0-9]+)ms$/\4 \5/p' >"$G/system.durations"
+  [ -s "$G/system.durations" ] || return 0
+  node -e '
+    const fs = require("fs"); const [results, measured] = process.argv.slice(1)
+    let all = { version: 1, projects: { system: { files: {} } } }; try { all = JSON.parse(fs.readFileSync(results, "utf8")) } catch {}
+    const files = ((all.projects ??= {}).system ??= { files: {} }).files
+    for (const line of fs.readFileSync(measured, "utf8").trim().split("\n")) { const [f, ms] = line.split(" "); files[f] = { duration: Number(ms) } }
+    fs.writeFileSync(`${results}.new`, JSON.stringify(all)); fs.renameSync(`${results}.new`, results)' "$SYSTEM_RESULTS" "$G/system.durations"
+}
+system_tests() { # → system.log; $G/system.note says what ran, where and what main-check runs instead
+  local files hosts=0 lanes=2 plan run note rc
+  files=$(for t in $SYSTEM_ALWAYS $TESTS; do case $t in *.system.test.ts) [ -f "$t" ] && echo "$t" ;; esac; done | sort -u)
+  [ -f "${LANDER_SHARD_HOSTS:-}" ] && [ "$NO_SHARD" != 1 ] && hosts=$(awk '$1 !~ /^#/ && NF' "$LANDER_SHARD_HOSTS" | wc -l | tr -d ' ')
+  plan=$(system_plan 2 $files)
+  # Sharding costs a tree copy and an install per host: only a plan that runs more files sharded than here pays for it.
+  # The gated tree's shard-unit.sh, not a copy beside this script: only a tree whose copy takes SHARD_PROJECT shards.
+  grep -q SHARD_PROJECT "$W/tooling/land-shard/shard-unit.sh" 2>/dev/null || hosts=0
+  if [ "$hosts" -gt 1 ] && echo "$plan" | grep -q '^cut '; then
+    local wide; wide=$(system_plan $((hosts * 2)) $files)
+    [ "$(echo "$wide" | grep -c '^run ')" -gt "$(echo "$plan" | grep -c '^run ')" ] && { lanes=$((hosts * 2)); plan=$wide; }
+  fi
+  echo "$plan" >"$G/system.plan"
+  run=$(echo "$plan" | sed -n 's/^run \([^ ]*\) .*/\1/p' | tr '\n' ' ')
+  note="$(echo $run | wc -w | tr -d ' ') file(s), ~$(echo "$plan" | sed -n 's/^wall //p')s planned on $lanes worker(s)"
+  local deferred; deferred=$(echo "$plan" | sed -nE 's/^(slow|cut) ([^ ]*) ([0-9]*)$/\2 (\3s, \1)/p' | tr '\n' ';' | sed 's/;$//; s/;/, /g')
+  [ -n "$deferred" ] && note="$note; deferred to main-check over the ${SYSTEM_WALL}s wall or the ${SYSTEM_FILE_MAX}s file cap: $deferred"
+  echo "$note" >"$G/system.note"
+  [ -z "${run// /}" ] && { echo "nothing to run"; return 0; }
+  if [ "$lanes" -gt 2 ]; then
+    echo $run | tr ' ' '\n' >"$G/system.files"
+    SHARD_PROJECT=system SHARD_WORKER_CAP=2 SHARD_FILES="$G/system.files" SHARD_DURATIONS="$SYSTEM_RESULTS" SHARD_TIMEOUT=$((SYSTEM_WALL + 300)) \
+      SHARD_CHUNK_TIMEOUT=$((SYSTEM_WALL + 300)) bash "$W/tooling/land-shard/shard-unit.sh" "$W" "$G/system-shards" --tag lander-system >"$G/system-shards.out" 2>&1; rc=$?
+    cp "$G/system-shards/tests.log" "$G/system.log" 2>/dev/null || cp "$G/system-shards.out" "$G/system.log"
+    echo "$note; sharded: $(cat "$G/system-shards/shards.note" 2>/dev/null)" >"$G/system.note"
+  else
+    timeout $((SYSTEM_WALL + 300)) pnpm exec vitest run --project system --maxWorkers=2 $run 2>&1; rc=$?
+  fi
+  system_record "$G/system.log"
+  return $rc
+}
+
 # 2026-12-08 (tooling/land-queue/README.md): triage used to answer "is this test red on main?" by
 # installing and rerunning the files in a worktree at origin/main — 4 minutes in one gate, and main has to be installed
 # again for a question a full run already answered. main-check runs the whole unit project on main after every push and
@@ -1030,7 +1097,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   if regate_runs features; then gs features node --run features:check; else regate_reuse features; fi
   if regate_runs tests; then gm tests unit_tests; else regate_reuse tests; fi
   if regate_runs system; then
-    gm system pnpm exec vitest run --project system --maxWorkers=2 $SYSTEM_ALWAYS $(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
+    gm system system_tests
   else regate_reuse system; fi
   fast_wait
   set +m
@@ -1070,7 +1137,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   THITS=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).hits)}catch{console.log(0)}' "$G/tests.cache.json" 2>/dev/null || echo 0)
   [ -s "$G/cache-plan.json" ] && [ ! -s "$G/tests.cache.json" ] && THITS=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop()).hits)}catch{console.log(0)}' "$G/cache-plan.json" 2>/dev/null || echo 0)
   HITS=$((HITS + THITS))
-  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE${REGATENOTE:-})"
+  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE${REGATENOTE:-}$( [ -s "$G/system.note" ] && echo "; system $(cat "$G/system.note")"))"
   # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue
   # rounds in an hour, each for one cheap step this same gate had already seen red. FAILGATE stays the first red step
   # (the ledger, gates.ts and the stats read `gate=`); REDS lists them all and FAILLINE joins each one's first line.

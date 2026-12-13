@@ -4,6 +4,7 @@
 set -u
 LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+REAL_NODE=$(command -v node)
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
@@ -11,7 +12,8 @@ export W=$T/work G=$T/gates
 git init -q --bare "$T/origin.git"
 git init -q -b main "$W" && cd "$W" || exit 1
 echo base >a.txt && git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
-mkdir -p tooling/land-queue tooling/land-shard tooling/land-line
+mkdir -p tooling/land-queue tooling/land-shard tooling/land-line apps/cli/test
+: >apps/cli/test/bundle-smoke.system.test.ts; : >apps/cli/test/bundle-pty.system.test.ts  # the system step's floor
 for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.sh tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.sh tooling/land-queue/gates.ts; do echo '#' >"$f"; done
 git add -A && git commit -qm gates && git push -q origin main
 bash "$(dirname "$LG")/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
@@ -24,6 +26,7 @@ mkdir -p "$T/bin"
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
+  "-e "*) exec "$REAL_NODE" "\$@" ;;
   "tooling/cache/main.ts run "*) exit 1 ;;
   --run\ lint*) sleep 1; exit 1 ;;
   --run\ typecheck*|--run\ fmt*|--run\ regen*|--run\ features:check*) exit 0 ;;
@@ -73,6 +76,7 @@ chmod +x "$T/bin/pnpm"
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
+  "-e "*) exec "$REAL_NODE" "\$@" ;;
   "tooling/cache/main.ts run "*) exit 1 ;;
   --run\ regen*) exit 1 ;;
   "verification/src/scratch/main.ts map --check") exit 0 ;;

@@ -13,7 +13,8 @@ export W=$T/work G=$T/gates
 git init -q --bare "$T/origin.git"
 git init -q -b main "$W" && cd "$W" || exit 1
 echo base >a.txt && git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
-mkdir -p tooling/land-queue tooling/land-shard tooling/land-line plugins/integration-queue/src
+mkdir -p tooling/land-queue tooling/land-shard tooling/land-line plugins/integration-queue/src apps/cli/test
+: >apps/cli/test/bundle-smoke.system.test.ts; : >apps/cli/test/bundle-pty.system.test.ts  # the system step's floor
 for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.sh tooling/land-shard/rerun-alone.sh tooling/land-line/set-budgets.sh tooling/land-queue/gates.ts plugins/integration-queue/src/landing-regate-main.ts; do echo '#' >"$f"; done
 git add -A && git commit -qm gates && git push -q origin main
 bash "$(dirname "$LG")/setup-lander.sh" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
@@ -22,9 +23,11 @@ bash "$(dirname "$LG")/setup-lander.sh" --config "$T/conf/lander.conf" --clone "
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x" "$T/bin" && : >"$T/x/known-reds.txt"
 export CALLS=$T/calls PLAN=$T/plan
+export REAL_NODE=$(command -v node)
 cat >"$T/bin/node" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
+  "-e "*) exec "$REAL_NODE" "$@" ;;
   *landing-regate-main.ts\ plan*) cat "$PLAN"; exit 0 ;;
   *landing-regate-main.ts\ *) echo "regate $*" >>"$CALLS"; exit 0 ;;
   "tooling/cache/main.ts run "*) exit 1 ;;

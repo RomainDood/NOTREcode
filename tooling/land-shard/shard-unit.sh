@@ -10,6 +10,9 @@
 # what each file reads, lists and probes (NOTRECODE_TRACE_READS=1, tooling/vitest/trace-reads.ts; SHARD_TRACE=0 turns
 # that off) and merges the traces into <out-dir>/reads.json, which the selector reads beside the record.
 # SHARD_FILES=<file>: only the unit files it lists, one per line (the lander's large selections), never the whole project.
+# SHARD_PROJECT=<name>: the Vitest project to run (unit by default; the gate's `system` step shards its files the same way,
+# durations read from projects.<name> of SHARD_DURATIONS). SHARD_WORKER_CAP=<n>: at most n workers on any host (a system
+# file drives a browser and a server, so its gate shard runs two per host).
 #
 # One shared work queue (2026-12-07). The plan packs the files, longest first, into chunks of about
 # `SHARD_CHUNK_SECONDS` reference seconds (20; the target shrinks for a small selection). The chunks are only the claim
@@ -35,6 +38,7 @@ TREE=${1:?usage: shard-unit.sh <tree> <out-dir> [--tag <name>] [--record]}; OUT=
 TAG=lander; RECORD=0
 while [ $# -gt 0 ]; do case $1 in --tag) TAG=${2:?}; shift 2 ;; --record) RECORD=1; shift ;; *) echo "shard-unit: unknown $1" >&2; exit 64 ;; esac; done
 TRACE=0; [ "$RECORD" = 1 ] && TRACE=${SHARD_TRACE:-1}
+PROJECT=${SHARD_PROJECT:-unit}
 READS=node_modules/.vitest/reads
 # Locations come from the environment or the host's lander.conf (LANDER_CONFIG, written by setup-lander.sh); nothing is
 # derived from a home directory. SHARD_HOSTS_FILE (LANDER_SHARD_HOSTS) and SHARD_DURATIONS (LANDER_TEST_MAP/results.json)
@@ -106,6 +110,7 @@ probe() {
   [ "$2" = local ] && w=$5
   # A loaded lander (land-git's load_cap) keeps fewer workers for its own shard.
   [ "$2" = local ] && [ -n "${SHARD_LOCAL_MAX_WORKERS:-}" ] && [ "$SHARD_LOCAL_MAX_WORKERS" -lt "$w" ] && w=$SHARD_LOCAL_MAX_WORKERS
+  [ -n "${SHARD_WORKER_CAP:-}" ] && [ "$SHARD_WORKER_CAP" -lt "$w" ] && w=$SHARD_WORKER_CAP
   if [ "$w" -lt 2 ]; then echo "0 load-$load-mem-${mem}G"; else echo "$w $load"; fi
 }
 
@@ -137,7 +142,7 @@ fi
 [ ${#ACTIVE[@]} = 0 ] && { echo "no shard host reachable:$SKIPNOTE" >"$OUT/shards.note"; echo 75 >"$OUT/rc"; exit 75; }
 
 # The file list of the tree as Vitest sees it.
-(cd "$TREE" && pnpm exec vitest list --filesOnly --project unit --json="$OUT/list.json" >/dev/null 2>"$OUT/list.err") \
+(cd "$TREE" && pnpm exec vitest list --filesOnly --project $PROJECT --json="$OUT/list.json" >/dev/null 2>"$OUT/list.err") \
   || { echo "vitest list failed: $(tail -1 "$OUT/list.err")" >"$OUT/shards.note"; echo 75 >"$OUT/rc"; exit 75; }
 for h in "${ACTIVE[@]}"; do printf '%s %s %s\n' "$h" "${WORKERS[$h]}" "${SPEED[$h]}"; done >"$OUT/hosts.active"
 
@@ -146,7 +151,7 @@ for h in "${ACTIVE[@]}"; do printf '%s %s %s\n' "$h" "${WORKERS[$h]}" "${SPEED[$
 plan_static() {
   node -e '
 const fs = require("fs"), [list, dur, hostsFile, out, root] = process.argv.slice(1);
-const known = (() => { try { return JSON.parse(fs.readFileSync(dur, "utf8")).projects.unit.files } catch { return {} } })();
+const known = (() => { try { return JSON.parse(fs.readFileSync(dur, "utf8")).projects[process.env.SHARD_PROJECT || "unit"].files } catch { return {} } })();
 const only = process.env.SHARD_ONLY ? new RegExp(process.env.SHARD_ONLY) : undefined;
 const picked = process.env.SHARD_FILES ? new Set(fs.readFileSync(process.env.SHARD_FILES, "utf8").split("\n").filter(Boolean)) : undefined;
 const files = JSON.parse(fs.readFileSync(list, "utf8")).map((f) => f.file.startsWith(root + "/") ? f.file.slice(root.length + 1) : f.file).filter((f) => (!only || only.test(f)) && (!picked || picked.has(f)));
@@ -166,7 +171,7 @@ for (const h of hosts) fs.writeFileSync(`${out}/queue/record-${h.name}.files`, h
 plan_queue() {
   node -e '
 const fs = require("fs"), [list, dur, hostsFile, out, root] = process.argv.slice(1);
-const known = (() => { try { return JSON.parse(fs.readFileSync(dur, "utf8")).projects.unit.files } catch { return {} } })();
+const known = (() => { try { return JSON.parse(fs.readFileSync(dur, "utf8")).projects[process.env.SHARD_PROJECT || "unit"].files } catch { return {} } })();
 const only = process.env.SHARD_ONLY ? new RegExp(process.env.SHARD_ONLY) : undefined;
 const picked = process.env.SHARD_FILES ? new Set(fs.readFileSync(process.env.SHARD_FILES, "utf8").split("\n").filter(Boolean)) : undefined;
 const files = JSON.parse(fs.readFileSync(list, "utf8")).map((f) => f.file.startsWith(root + "/") ? f.file.slice(root.length + 1) : f.file).filter((f) => (!only || only.test(f)) && (!picked || picked.has(f)));
@@ -217,14 +222,14 @@ run_chunk() {
     echo 75 >"$log.rc"; return 1
   fi
   if [ "${TARGET[$h]}" = local ]; then
-    (cd "$TREE" && NOTRECODE_TRACE_READS=$TRACE timeout "$CHUNK_TIMEOUT" pnpm exec vitest run --project unit --maxWorkers="$w" $REC $(cat "$list")) >"$log" 2>&1; rc=$?
+    (cd "$TREE" && NOTRECODE_TRACE_READS=$TRACE timeout "$CHUNK_TIMEOUT" pnpm exec vitest run --project $PROJECT --maxWorkers="$w" $REC $(cat "$list")) >"$log" 2>&1; rc=$?
   else
     # A claimed batch is made on this host after the tree shipped, so its list travels with the run.
     ssh_e="ssh -p ${PORT[$h]} -o ConnectTimeout=6 -o BatchMode=yes"
     if ! rsync -a -e "$ssh_e" "$list" "${TARGET[$h]}:$REMOTE_ROOT/shard-$TAG.queue/" >>"$log" 2>&1; then
       echo "shard-unit: shipping the file list to $h failed" >>"$log"; echo 75 >"$log.rc"; return 1
     fi
-    rssh "${TARGET[$h]}" "${PORT[$h]}" "$RPATH; cd $dir && NOTRECODE_TRACE_READS=$TRACE timeout $CHUNK_TIMEOUT pnpm exec vitest run --project unit --maxWorkers=$w $REC \$(cat ../shard-$TAG.queue/$(basename "$list"))" >"$log" 2>&1; rc=$?
+    rssh "${TARGET[$h]}" "${PORT[$h]}" "$RPATH; cd $dir && NOTRECODE_TRACE_READS=$TRACE timeout $CHUNK_TIMEOUT pnpm exec vitest run --project $PROJECT --maxWorkers=$w $REC \$(cat ../shard-$TAG.queue/$(basename "$list"))" >"$log" 2>&1; rc=$?
   fi
   echo "$rc" >"$log.rc"
 }
@@ -252,13 +257,13 @@ run_shard_static() {
   local h=$1 files=$2 log=$3 w=$4 t0 t1 rc dir="$REMOTE_ROOT/shard-$TAG"
   t0=$(date +%s); t1=$t0
   if [ "${TARGET[$h]}" = local ]; then
-    (cd "$TREE" && rm -rf "$READS" && NOTRECODE_TRACE_READS=$TRACE timeout "$TIMEOUT" pnpm exec vitest run --project unit --maxWorkers="$w" $REC $(cat "$files")) >"$log" 2>&1; rc=$?
+    (cd "$TREE" && rm -rf "$READS" && NOTRECODE_TRACE_READS=$TRACE timeout "$TIMEOUT" pnpm exec vitest run --project $PROJECT --maxWorkers="$w" $REC $(cat "$files")) >"$log" 2>&1; rc=$?
   else
     if ! ship_and_install "$h" "$log" >>"$log" 2>&1; then
       rc=75; echo "shard-unit: shipping the tree to $h or installing there failed" >>"$log"; t1=$(date +%s)
     else
       t1=$(date +%s)
-      rssh "${TARGET[$h]}" "${PORT[$h]}" "$RPATH; cd $dir && rm -rf $READS && NOTRECODE_TRACE_READS=$TRACE timeout $TIMEOUT pnpm exec vitest run --project unit --maxWorkers=$w $REC \$(cat ../shard-$TAG.queue/$(basename "$files"))" >"$log" 2>&1; rc=$?
+      rssh "${TARGET[$h]}" "${PORT[$h]}" "$RPATH; cd $dir && rm -rf $READS && NOTRECODE_TRACE_READS=$TRACE timeout $TIMEOUT pnpm exec vitest run --project $PROJECT --maxWorkers=$w $REC \$(cat ../shard-$TAG.queue/$(basename "$files"))" >"$log" 2>&1; rc=$?
       if [ "$RECORD" = 1 ]; then
         local ssh_e="ssh -p ${PORT[$h]} -o ConnectTimeout=6 -o BatchMode=yes"
         mkdir -p "$log.cache"

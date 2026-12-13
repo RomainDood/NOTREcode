@@ -108,7 +108,12 @@ flags, or from an explicit variable. A missing file or key is an error that name
    `dependencies.json`, `reads.json`, `results.json`) and known reds. A config it cannot use is named in
    `<fleet>/main-check.log` with the flag that fixes it, and every gate's verdict says `test map N commits behind main`
    once the map is more than `LAND_MAP_STALE` commits (20) old, or names a map with no sha or an unknown one.
-   `test/main-check-stub.sh` and `test/map-age-stub.sh [<land-git.sh>]` prove both.
+   `test/main-check-stub.sh` and `test/map-age-stub.sh [<land-git.sh>]` prove both. It also runs the system files the
+   landings since its last run changed (sharded as `system`, two workers a host), lists their reds and checks them by
+   name, and keeps every system red it did not recheck: a gate leaves a system file over `LAND_SYSTEM_FILE_MAX` (180 s
+   recorded) or past `LAND_SYSTEM_WALL` (420 s over two workers a shard host) to this run and names it in its verdict
+   (`system … deferred to main-check`). The gate weighs system files by `<test map>/system-results.json`, which each of
+   its system runs updates; `test/system-budget-stub.sh [<land-git.sh>]` proves the cap, the wall, the shard and the record.
    `landq.sh system-run` runs `main-system.sh`, the `system` project on main, when the owner asks for it (nothing
    schedules it; `LANDQ_CONFIG=<landq.conf>`): it runs `node --run test:remote -- system` on main's tip from its own worktree of `repo=` (optional
    `--main-system-workers <test-workers.json>`), writes the reds to `<fleet>/main-system/reds.txt`, merges them into

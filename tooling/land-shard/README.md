@@ -99,7 +99,9 @@ stages two such lines through the lander's own `stage` in a scratch repository (
 (once per batch) run; the lander keeps a copy in `~/fleet/bin`.
 
 `SHARD_ONLY=<regex>` limits a run to the unit files matching it, for a probe of the script itself, never for a gate;
-`SHARD_EXCLUDE=<regex>` leaves hosts out by name. `SHARD_FILES=<file>` runs only the unit files it lists: the lander
+`SHARD_EXCLUDE=<regex>` leaves hosts out by name. `SHARD_PROJECT=system` runs that project's files instead of `unit`
+(durations from `projects.system` of `SHARD_DURATIONS`) and `SHARD_WORKER_CAP=<n>` caps every host's workers: the gate's
+system step and main-check shard system files with both, two workers a host. `SHARD_FILES=<file>` runs only the files it lists: the lander
 shards a selection whose recorded work is over about 60 s on m1 alone (results.json reference seconds / 12.7;
 `LAND_SHARD_ABOVE`, `LAND_SHARD_SPEED`), because 400-900 selected files took 180-520 s there against about 215 s for the
 whole project sharded. m1 keeps its 4 workers for the lander's own shard. Since 2026-12-07 (`land-git.sh.bak-r67`) the

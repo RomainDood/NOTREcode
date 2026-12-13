@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { platform, servedBundle, setupLeft, type Viewport } from '@notrecode/web-testing'
+import { platform, servedBundle, setupLeft, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -222,9 +222,12 @@ describe('web: the shared composer’s etiquette', () => {
               2,
             )}\n`,
           )
+          const bundle = path.join(yield* servedBundle, 'notre.mjs')
+          // The page's Processes count starts the home's detached supervisor: stopped after the server, before the removal.
+          yield* stopSupervisorOnClose({ home: serveHome, cli: bundle })
           const serve = yield* Effect.acquireRelease(
             startServe({
-              bundle: path.join(yield* servedBundle, 'notre.mjs'),
+              bundle,
               home: serveHome,
               outside,
               env: { NOTRECODE_SECRET_OWNER: ownerToken, NOTRECODE_SCRIPTED_MODEL: scriptFile },

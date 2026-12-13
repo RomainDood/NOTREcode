@@ -835,9 +835,13 @@ const selectBase = {
   phone: { minHeight: '44px' },
 } as const
 
+/** The open row's wash puts `fg-subtle` under 4.5:1 (4.21 light, 4.22 dark): its quiet text steps up to `fg-muted`. */
+const onActiveRow = { '[data-active="true"] &': { color: 'fg-muted' } } as const
+
 const ageBase = {
   color: 'fg-subtle',
   fontSize: 'xs',
+  ...onActiveRow,
   fontVariantNumeric: 'tabular-nums',
   wide: { _groupHover: { visibility: 'hidden' }, _groupFocusWithin: { visibility: 'hidden' } },
 } as const
@@ -961,9 +965,9 @@ const styles = {
   titleDone: css.class({ color: 'fg-muted' }),
   // A working thread's title steps forward, as DSH's does: the eye finds what moves without reading the glyphs.
   titleWorking: css.class({ fontWeight: 'semibold' }),
-  snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs' }),
+  snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
   age: css.class(ageBase),
-  creator: css.class({ flex: 'none', maxWidth: '7rem', color: 'fg-subtle', fontSize: 'xs' }),
+  creator: css.class({ flex: 'none', maxWidth: '7rem', color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
   /** Beside the title of a thread another installation shared: a word, not a colour, so the row reads without colour. */
   remote: css.class({
     flex: 'none',
@@ -980,7 +984,7 @@ const styles = {
   /** The row's two lines: what the thread is, then where and what it does. */
   lines: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', flex: 1, minWidth: 0 }),
   line: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
-  meta: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'fg-subtle', fontSize: 'xs' }),
+  meta: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
   metaText: css.class({ flex: 1, minWidth: 0 }),
   metaIndent: css.class({ flex: 'none', width: '14px' }),
   metaCount: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),

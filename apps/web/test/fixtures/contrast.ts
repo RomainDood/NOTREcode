@@ -48,8 +48,8 @@ export const lowContrast = (page: Page, scope = 'body') =>
         if (!own) continue
         const box = element.getBoundingClientRect()
         const style = getComputedStyle(element)
-        // Screen-reader-only text (1 px, clipped) is not painted.
-        if (box.width < 2 || box.height < 2 || style.visibility === 'hidden' || Number(style.opacity) === 0) continue
+        // Screen-reader-only text (1 px, clipped, or a 0 px font under a drawn mark) is not painted.
+        if (box.width < 2 || box.height < 2 || style.visibility === 'hidden' || Number(style.opacity) === 0 || Number.parseFloat(style.fontSize) === 0) continue
         if (element.closest('[disabled], [aria-disabled="true"], [aria-hidden="true"]') !== null) continue
         const bg = background(element)
         const fg = over(rgba(style.color), bg)

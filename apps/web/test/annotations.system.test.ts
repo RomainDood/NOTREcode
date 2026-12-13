@@ -227,7 +227,8 @@ describe('web: annotations', () => {
                 return [style.width, style.height, style.borderRadius]
               }),
             )
-            assert.deepStrictEqual(geometry, ['64px', '64px', '6px'])
+            // The flat radius scale (owner, 2026-12-11): a thumbnail is a control, 4 px.
+            assert.deepStrictEqual(geometry, ['64px', '64px', '4px'])
             const annotation = page.locator('[data-annotations="open"]')
             const annotationBounds = yield* Effect.promise(() => annotation.boundingBox())
             const thumbBounds = yield* Effect.promise(() => thumb.boundingBox())

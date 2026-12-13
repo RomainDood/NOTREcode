@@ -274,10 +274,17 @@ describe('the Notifications evidence well', () => {
           assert.isAbove(long.scrollHeight, long.clientHeight + 1, 'the long record fills its well at 390 px')
           assert.isAtMost(short.scrollHeight, short.clientHeight + 1, 'the short record fits its well at 390 px')
 
-          // The tab order: the long row's well first — the browser gives a scroll region a stop only while it overflows —
-          // then its two decisions, and the short row's evidence is skipped: the next stop is the viewer's phone Back button.
-          const reached = yield* stops(page, 4)
-          assert.deepStrictEqual(reached, ['inbox-web-access:evidence', 'inbox-web-access:approve', 'inbox-web-access:deny', 'button'])
+          // The tab order: the long row itself (a thread-less row holds the focus for the arrow keys), its well — the browser
+          // gives a scroll region a stop only while it overflows — then its two decisions, and the short row's evidence is
+          // skipped: the next stop is the short row's thread link.
+          const reached = yield* stops(page, 5)
+          assert.deepStrictEqual(reached, [
+            'inbox-web-access:li',
+            'inbox-web-access:evidence',
+            'inbox-web-access:approve',
+            'inbox-web-access:deny',
+            'inbox-mention:title',
+          ])
 
           // The stop it lands on is named after the row: what a screen reader says when the tab order arrives here.
           const spoken = yield* Effect.promise(() => page.locator('[data-inbox-item="inbox-web-access"] [data-part="evidence"]').ariaSnapshot())

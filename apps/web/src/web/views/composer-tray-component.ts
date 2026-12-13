@@ -91,7 +91,7 @@ const styles = {
     transition: 'opacity 120ms ease-out',
     touch: { opacity: 1 },
   }),
-  // DSH's thumbnail: a 64 px square, a half-pixel quiet edge, a 6 px radius and the zoom cursor.
+  // DSH's thumbnail: a 64 px square, a half-pixel quiet edge, the control radius and the zoom cursor.
   thumbnail: css.class({
     display: 'block',
     width: '64px',

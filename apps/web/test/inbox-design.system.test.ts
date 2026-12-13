@@ -12,6 +12,7 @@ import scenes from '../../../plugins/inbox/ui/scenes.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { Link } from '../sandbox/model.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
+import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
 import { Decide, InboxMessage, Load, NotificationInboxNoDeps } from '@notrecode/inbox/ui/notifications'
 
 /**
@@ -86,6 +87,7 @@ describe('the Notifications panel', () => {
       const panel = yield* HtmlScene.make(inboxOn('inbox-populated'), {})
       panel
         .resolve(Load, InboxMessage.Loaded({ items: [...rows] }))
+        .expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
         // One head per row: the title is drawn there, and nowhere again.
         .expect(Locator.attr('data-part', 'head'))
         .toHaveCount(rows.length)
@@ -120,6 +122,7 @@ describe('the Notifications panel', () => {
       const panel = yield* HtmlScene.make(inboxOn('inbox-populated'), {})
       panel
         .resolve(Load, InboxMessage.Loaded({ items: [...rows] }))
+        .expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
         // `needsYou` is true for a failure too; the row still says which, so the word never collapses into "Needs you".
         .expect(Locator.inside(failed, Locator.attr('data-part', 'state')))
         .toHaveText('Failed')
@@ -141,12 +144,14 @@ describe('the Notifications panel', () => {
       const panel = yield* HtmlScene.make(inboxOn('inbox-populated'), {})
       panel
         .resolve(Load, InboxMessage.Loaded({ items: [...rows] }))
+        .expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
         .click(Locator.inside(request, Locator.attr('data-decision', 'approve')))
         // One press, one invocation: the decision is not drawn twice beside itself.
         .expectExact(Decide.make({ ...call, notice: 'Approved.' }))
         .resolve(Decide, InboxMessage.Decided({ notice: 'Approved.' }))
         // Deciding reads the inbox again: the row it decided is gone from the next answer.
         .resolve(Load, InboxMessage.Loaded({ items: rows.slice(1) }))
+        .expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
         .expect(HtmlLocator.role('status'))
         .toHaveText('Approved.')
     }),

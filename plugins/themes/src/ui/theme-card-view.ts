@@ -94,7 +94,11 @@ const styles = {
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'md',
-    backgroundColor: 'bg-raised',
+    // It sticks while the cards scroll, so it paints the surface it sticks in, as the settings section head does: a raised
+    // pane over a Settings panel's page was a lighter band across it in dark mode.
+    backgroundColor: 'bg',
+    '[data-wb-dock] &': { backgroundColor: 'bg-sidebar' },
+    'dialog &': { backgroundColor: 'bg-raised' },
     phone: { order: -1 },
   }),
   paneFrame: css.class({

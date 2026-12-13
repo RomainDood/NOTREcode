@@ -14,8 +14,8 @@ import { openSession, pairedTools, platform, seeAttached, seeText, seeVisible, t
  *
  * 1. processes' row: Working, the command line, a duration that grows; unfolded, the output as it is written, Started by
  *    this thread, and Stop, which stops the process;
- * 2. delegation's row: the task's title, its model, its duration; unfolded, its tool calls so far and its latest
- *    message, and Open beside, which opens the child's thread in a split.
+ * 2. delegation's line: "1 subagent ↗" (subagents round 7: each child's title, state and Open live in one list, never
+ *    repeated in the stack); delegated outside a turn, it opens the Subagents panel, whose Open shows the child's thread.
  *
  * Screenshots under `apps/web/artifacts/stack-banners/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -157,7 +157,7 @@ const seeChange = (page: Page, selector: string, before: string) =>
 describe("web: DSH's process and subagent rows above the composer", () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'the thread’s process and subagent each draw a row from their plugin: fold, duration, output, Open beside, Stop',
+      'the thread’s process row and subagent line each come from their plugin: fold, duration, output, Stop, Subagents, Open',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -182,16 +182,15 @@ describe("web: DSH's process and subagent rows above the composer", () => {
             yield* openThread(page, viewport, thread)
             const panel = `[data-thread-panel="${thread}"]`
             const processRow = `${panel} [data-process-row="${processName}"]`
-            const subagentRow = `${panel} [data-subagent-row="${child.runId}"]`
+            const subagentRow = `${panel} [data-subagent-rows] [data-subagent-link]`
             yield* seeVisible(page, processRow, 30_000)
             yield* seeVisible(page, subagentRow, 30_000)
 
-            // Folded: the command line and a duration that grows; the child's title, model and duration.
+            // Folded: the command line and a duration that grows; the subagent line counts the working child.
             assert.match(yield* innerText(page, `${processRow} [data-process-row-part="command"]`), /^i=0; while/u)
             const before = yield* innerText(page, `${processRow} [data-process-row-part="duration"]`)
             yield* seeChange(page, `${processRow} [data-process-row-part="duration"]`, before)
-            assert.strictEqual(yield* innerText(page, `${subagentRow} [data-subagent-row-part="title"]`), childTitle)
-            assert.match(yield* innerText(page, `${subagentRow} [data-subagent-row-part="duration"]`), /^\d+(?:s|m \d{2}s)$/u)
+            assert.strictEqual((yield* innerText(page, subagentRow)).trim(), '1 subagent')
 
             // DSH's order: the process row, then the subagent row, each one line high.
             const processBox = yield* box(page, processRow)
@@ -211,38 +210,24 @@ describe("web: DSH's process and subagent rows above the composer", () => {
               assert.isAtMost(overflow, 0, `the page never pans sideways (${overflow} px)`)
               assert.isAtMost(processBox.height, 48, `the folded process row is one line (${processBox.height} px)`)
               assert.isAtMost(subagentBox.height, 48, `the folded subagent row is one line (${subagentBox.height} px)`)
-              for (const control of [
-                `${processRow} [data-process-row-action="toggle"]`,
-                `${processRow} [data-process-row-action="open"]`,
-                `${subagentRow} [data-subagent-row-action="toggle"]`,
-                `${subagentRow} [data-subagent-row-action="open"]`,
-              ]) {
+              for (const control of [`${processRow} [data-process-row-action="toggle"]`, `${processRow} [data-process-row-action="open"]`, subagentRow]) {
                 const target = yield* box(page, control)
                 assert.isAtLeast(target?.height ?? 0, 44, `${control} is a 44 px target`)
                 assert.isAtLeast(target?.width ?? 0, 44, `${control} is a 44 px target`)
               }
               yield* paths.shoot(page, 'stack-banners/phone-01-folded.png')
-              yield* Effect.promise(() => page.locator(`${subagentRow} [data-subagent-row-action="toggle"]`).click())
-              yield* seeText(page, `${subagentRow} [data-subagent-row-part="tool-calls"]`, 'Tool calls so far: 1')
-              yield* paths.shoot(page, 'stack-banners/phone-02-subagent-open.png')
               yield* Effect.promise(() => page.close())
               continue
             }
 
-            // The model: its maker's mark (a letter for a maker the page has no mark for) and its id.
-            assert.match(yield* innerText(page, `${subagentRow} [data-subagent-row-part="model"]`), /^s\s*default$/u)
-            yield* seeAttached(page, `${subagentRow} [data-subagent-row-part="model"] [data-maker]`)
             yield* paths.shoot(page, 'stack-banners/desktop-01-folded.png')
 
-            // Unfolded: the process's output as it is written; the child's tool calls and latest message.
+            // Unfolded: the process's output as it is written.
             yield* Effect.promise(() => page.locator(`${processRow} [data-process-row-action="toggle"]`).click())
             yield* seeText(page, `${processRow} [data-process-row-part="output"]`, 'of the loop')
             const output = yield* innerText(page, `${processRow} [data-process-row-part="output"]`)
             yield* seeChange(page, `${processRow} [data-process-row-part="output"]`, output)
             yield* seeText(page, processRow, 'Started by this thread')
-            yield* Effect.promise(() => page.locator(`${subagentRow} [data-subagent-row-action="toggle"]`).click())
-            yield* seeText(page, `${subagentRow} [data-subagent-row-part="tool-calls"]`, 'Tool calls so far: 1')
-            assert.strictEqual(yield* innerText(page, `${subagentRow} [data-subagent-row-part="message"]`), latest)
             yield* paths.shoot(page, 'stack-banners/desktop-02-open.png')
 
             // Stop stops the process: its row leaves the stack and the record says stopped.
@@ -251,18 +236,14 @@ describe("web: DSH's process and subagent rows above the composer", () => {
             const listed = yield* decode(Listed, yield* call('processes.list', { thread }))
             assert.strictEqual(listed.find(each => each.name === processName)?.status, 'stopped')
 
-            // Open beside: the child's thread in a split, right of the thread that delegated it.
-            yield* Effect.promise(() => page.locator(`${subagentRow} [data-subagent-row-action="beside"]`).click())
-            yield* seeAttached(page, `[data-thread-panel="${child.threadId}"]`)
+            // The subagent line opens the Subagents panel (no turn delegated it); its Open shows the child's thread.
+            yield* Effect.promise(() => page.locator(subagentRow).click())
+            const childRow = `#subagents-panel [data-child="${child.runId}"]`
+            yield* seeText(page, childRow, childTitle)
+            yield* paths.shoot(page, 'stack-banners/desktop-03-subagents.png')
+            yield* Effect.promise(() => page.locator(`${childRow} [data-child-open]`).click())
             yield* seeText(page, `[data-thread-panel="${child.threadId}"]`, latest)
-            const parentBox = yield* box(page, panel)
-            const childBox = yield* box(page, `[data-thread-panel="${child.threadId}"]`)
-            assert.isNotNull(parentBox)
-            assert.isNotNull(childBox)
-            if (parentBox === null || childBox === null) return
-            assert.isAtLeast(childBox.x, parentBox.x + parentBox.width - 2, 'the child opens beside its coordinator, not over it')
-            assert.isTrue(yield* Effect.promise(() => page.locator(panel).first().isVisible()), 'the coordinator stays in view')
-            yield* paths.shoot(page, 'stack-banners/desktop-03-beside.png')
+            yield* paths.shoot(page, 'stack-banners/desktop-04-child.png')
             yield* fs.writeFileString(gate, 'released')
             yield* Effect.promise(() => page.close())
           }

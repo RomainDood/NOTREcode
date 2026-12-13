@@ -14,7 +14,7 @@ import { openSession, platform, type Viewport } from '@notrecode/web-testing'
 const desktop: Viewport = { name: 'desktop', width: 1440, height: 900, colorScheme: 'light' }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: 'dark' }
 
-const wait = (locator: Locator, state: 'visible' | 'attached' | 'detached' = 'visible') => Effect.promise(() => locator.waitFor({ state, timeout: 0 }))
+const wait = (locator: Locator, state: 'visible' | 'attached' | 'detached' = 'visible') => Effect.promise(() => locator.waitFor({ state, timeout: 40_000 }))
 const ready = (page: Page) => wait(page.locator('#thread-view [data-wb-root]:not([data-wb-loading])'))
 
 /** A pointer drag with intermediate moves, so the layout sees a press, a drag past its threshold and a release. */
@@ -50,10 +50,15 @@ describe('the shell as docklayout areas', () => {
           const page = yield* open(desktop)
           const shoot = (name: string) => paths.shoot(page, `shell-desktop-${name}.png`)
           yield* ready(page)
-          // Usage, Traces and the VCS graph are their plugins' rail views, the VCS graph offered last (round 12 gave it a
-          // rail tab on purpose, like DSH's Jujutsu page): it says the rail is complete.
+          // Usage, Traces, Storage and the VCS graph are their plugins' rail views (round 12 gave the VCS graph a rail tab
+          // on purpose, like DSH's Jujutsu page; disk joined the default profile with its Storage tab).
           yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="VCS"]'))
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 4, 'Threads, Usage, Traces and the VCS graph in the rail')
+          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="Storage"]'))
+          assert.strictEqual(
+            yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'),
+            5,
+            'Threads, Usage, Traces, Storage and the VCS graph in the rail',
+          )
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
           yield* shoot('01-rail')
 
@@ -61,7 +66,7 @@ describe('the shell as docklayout areas', () => {
           const rail = yield* centerOf(page, '[data-wb-rail="left"] [role="tablist"]')
           yield* drag(page, page.locator('[data-wb-center] [data-wb-tab]').first(), { x: rail.x, y: rail.y + 120 })
           yield* wait(page.locator('[data-wb-dock="left"] [data-thread-panel]'))
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 5)
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 6)
           yield* wait(page.locator('#main-new-thread'))
           yield* shoot('02-thread-in-sidebar')
 
@@ -69,7 +74,7 @@ describe('the shell as docklayout areas', () => {
           const main = yield* centerOf(page, '[data-wb-center]')
           yield* drag(page, page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="New thread"]'), main)
           yield* wait(page.locator('[data-wb-center] [data-thread-panel]'))
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 4)
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 5)
 
           // The shown rail item collapses its sidebar (the rail stays); clicking Threads opens it on the list again.
           yield* Effect.promise(() => page.locator('[data-wb-rail="left"] [data-wb-rail-item][aria-selected="true"]').click())
@@ -169,15 +174,12 @@ describe('the shell as docklayout areas', () => {
           yield* wait(page.locator('[data-settings-expanded="true"]'))
           const dialogWidth = yield* Effect.promise(async () => (await page.getByRole('dialog').boundingBox())?.width ?? 0)
           assert.isAbove(dialogWidth, 1200, 'the expanded dialog fills the window')
-          // The theme as a setting: a group of two selects (the page's, never native), not JSON.
+          // The theme as a setting: the mode as a segmented choice, the name as a field (a plugin's theme id fits), not JSON.
           yield* Effect.promise(() => page.fill('#config-search', 'web.theme'))
-          yield* wait(page.locator('[data-key="web.theme"][data-shape="object"] button#setting-web-theme--mode[role="combobox"]'))
+          yield* wait(page.locator('[data-key="web.theme"][data-shape="object"] #setting-web-theme--mode [data-setting-option="dark"][aria-pressed="true"]'))
           yield* shoot('08-settings-expanded')
-          // The page's select (no native one): its trigger, then the option.
-          yield* Effect.promise(async () => {
-            await page.locator('#setting-web-theme--name').click()
-            await page.locator('[data-select-option="setting-web-theme--name"][data-value="default"]').click()
-          })
+          yield* Effect.promise(() => page.fill('#setting-web-theme--name', 'default'))
+          yield* Effect.promise(() => page.press('#setting-web-theme--name', 'Tab'))
           yield* Effect.promise(() => page.waitForFunction(() => document.documentElement.dataset['theme'] === undefined))
           yield* Effect.promise(() => page.locator('#settings-as-tab').click())
           yield* wait(page.locator('[data-wb-center] [data-settings-panel]'))
@@ -276,8 +278,8 @@ describe('the shell as docklayout areas', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process and Chromium.
-      60_000,
+      // Justified: one dev process (≈20-60 s to READY on a loaded fleet host: 64 s on emi, 2026-12-13) and Chromium.
+      120_000,
     )
   })
 })

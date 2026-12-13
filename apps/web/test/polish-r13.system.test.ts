@@ -188,7 +188,8 @@ describe('web: R13-N polish', () => {
       'the first-run card: the composer comes first in Tab order, and the card folds to one line once a thread exists',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]))
+          // A fresh home has no model: the scripted one connects it, which completes the card's required steps and hides it.
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { env: { NOTRECODE_SCRIPTED_MODEL: undefined } })
           yield* artifacts(paths)
           for (const viewport of [desktop, phone]) {
             const page = yield* open(viewport)

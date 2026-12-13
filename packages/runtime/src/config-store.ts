@@ -1,6 +1,7 @@
 import { Deferred, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Stream } from 'effect'
 import { ConfigStore, ConfigStoreFailure, type ConfigStoreShape, type ConfigTarget, type JsonObject } from '@notrecode/runtime-contracts/services'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { LegacyConfig } from './legacy-config.ts'
 
 const JsonObjectFromString = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
 
@@ -182,19 +183,29 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
         const text = yield* fs.readFileString(file)
 
         if (text.trim() === '') return Option.some({})
-        return Option.some(
-          yield* Schema.decodeUnknownEffect(JsonObjectFromString)(text).pipe(
-            Effect.mapError(
-              error =>
-                new ConfigStoreFailure({
-                  location: file,
-                  reason: 'malformed',
-                  message: `${file}: not a JSON object (${error.message})`,
-                  hint: 'Fix the JSON syntax, or move the file away to start from defaults.',
-                }),
-            ),
+        const document = yield* Schema.decodeUnknownEffect(JsonObjectFromString)(text).pipe(
+          Effect.mapError(
+            error =>
+              new ConfigStoreFailure({
+                location: file,
+                reason: 'malformed',
+                message: `${file}: not a JSON object (${error.message})`,
+                hint: 'Fix the JSON syntax, or move the file away to start from defaults.',
+              }),
           ),
         )
+        if (target.scope !== 'installation') return Option.some(document)
+        // A home written before fleet, compute and federation became built-in entries: moved once, the old file kept
+        // beside it, so the server starts on it instead of refusing the key (owner 2026-12-14).
+        const legacy = LegacyConfig.migrate(document)
+        if (legacy.moved.length === 0) return Option.some(document)
+        yield* fs.writeFileString(`${file}.before-builtin-entries.bak`, text)
+        const temporary = `${file}.${WallClock.randomId()}.tmp`
+        yield* fs.writeFileString(temporary, encode(legacy.document))
+        yield* fs.rename(temporary, file)
+        yield* Effect.logWarning(`moved ${legacy.moved.join(', ')} into plugins.builtin in ${file}; the previous file is ${file}.before-builtin-entries.bak`)
+
+        return Option.some(legacy.document)
       }).pipe(Effect.catchTag('PlatformError', failure(location(target), 'read'))),
     write: (target, document) =>
       Effect.gen(function* () {

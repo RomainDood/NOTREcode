@@ -137,6 +137,20 @@ describe('web: a recorded Claude Code turn draws its nested subagents', () => {
             yield* openWithKeyboard(page, outer)
             yield* see(page, `${row(inner)}[data-depth="1"][data-state="running"]`)
             yield* see(page, `${row(inner)} [data-part="outcome"]`, 'echo inner')
+            // A running subagent's ring stands still and its outcome shimmers.
+            const glyphAnimation = (media: 'reduce' | 'no-preference') =>
+              Effect.promise(async () => {
+                await page.emulateMedia({ reducedMotion: media })
+                return page.evaluate(
+                  id => getComputedStyle(document.querySelector(`[data-turn-subagent="${id}"] [data-part="glyph"]`) ?? document.body).animationName,
+                  outer,
+                )
+              })
+            assert.strictEqual(yield* glyphAnimation('reduce'), 'none', 'a reduced-motion ring does not turn')
+            assert.strictEqual(yield* glyphAnimation('no-preference'), 'none', 'the running ring stands still')
+            yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'reduce' }))
+            const shimmer = yield* Effect.promise(() => page.locator(`${row(outer)} [data-part="outcome"] [data-shimmer]`).count())
+            assert.isAtLeast(shimmer, 1, "a running subagent's outcome has a shimmer span")
             yield* paths.shoot(page, `turn-subagents/claude-nested-${viewport.name}-running.png`)
           }
 

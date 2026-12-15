@@ -14,7 +14,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
-import { stackIcons, stackRow } from '@notrecode/web-plugin/stack-card'
+import { stackIcons, textShimmer } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { delegationTurnChildren, TurnChild } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
@@ -399,14 +399,17 @@ const styles = {
   glyph: css.class({ gridArea: 'glyph', width: '14px', height: '14px' }),
   finished: css.class({ color: 'success-ink' }),
   failed: css.class({ color: 'danger-ink' }),
-  // An accent ring that turns; still, and whole, for a reader who asked for less motion.
+  // A still accent ring: the row's outcome shimmers while it runs.
   running: css.class({
     gridArea: 'glyph',
     justifySelf: 'center',
+    width: '12px',
+    height: '12px',
     borderWidth: '2px',
+    borderStyle: 'solid',
     borderColor: 'accent-subtle',
     borderTopColor: 'accent',
-    '@media (prefers-reduced-motion: reduce)': { animation: 'none', borderColor: 'accent' },
+    borderRadius: 'full',
   }),
   heading: css.class({ gridArea: 'title', display: 'flex', alignItems: 'baseline', gap: 1.5, minWidth: 0, phone: { display: 'contents' } }),
   // The name gives way before the outcome is cut below a word.
@@ -580,10 +583,13 @@ const styles = {
   stepGlyph: css.class({ width: '12px', height: '12px', $raw: { marginTop: '2px' } }),
   stepRunning: css.class({
     $raw: { marginTop: '2px' },
+    width: '12px',
+    height: '12px',
     borderWidth: '2px',
+    borderStyle: 'solid',
     borderColor: 'accent-subtle',
     borderTopColor: 'accent',
-    '@media (prefers-reduced-motion: reduce)': { animation: 'none', borderColor: 'accent' },
+    borderRadius: 'full',
   }),
   stepText: css.class({ minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   stepTool: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'mono' }),
@@ -627,7 +633,7 @@ const foldedOf = (model: Model) => model.folded ?? allSucceeded(model.rows)
 const settledWhileLive = (model: Model) => !model.ended && allSucceeded(model.rows)
 
 const glyphOf = Def.fragment((h, row: TurnChild) => {
-  if (row.state === 'running') return h.span.class(classes(stackRow.spinner, styles.running)).attr('data-part', 'glyph').attr('aria-hidden', 'true')
+  if (row.state === 'running') return h.span.class(styles.running).attr('data-part', 'glyph').attr('aria-hidden', 'true')
   return h.span
     .class(classes(row.state === 'failed' ? iconMasks.alert : iconMasks.circleCheck, styles.glyph, row.state === 'failed' ? styles.failed : styles.finished))
     .attr('data-part', 'glyph')
@@ -689,7 +695,7 @@ const stepsView = Def.fragment((h, row: TurnChild) =>
             step.kind === 'text'
               ? h.span.attr('aria-hidden', 'true')
               : step.state === 'running'
-                ? h.span.class(classes(stackRow.spinner, styles.stepRunning)).attr('aria-hidden', 'true')
+                ? h.span.class(styles.stepRunning).attr('aria-hidden', 'true')
                 : h.span
                     .class(
                       classes(
@@ -840,7 +846,11 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
               .children(
                 h.span.class(classes(styles.name, truncate)).attr('data-part', 'name').children(row.name),
                 nested !== null && h.span.class(styles.nested).attr('data-part', 'nested').children(nested),
-                h.span.class(styles.outcome).attr('data-part', 'outcome').attr('data-state', row.state).children(outcome),
+                h.span
+                  .class(styles.outcome)
+                  .attr('data-part', 'outcome')
+                  .attr('data-state', row.state)
+                  .children(row.state === 'running' ? h.span.class(textShimmer).attr('data-shimmer', '').children(outcome) : outcome),
               ),
             modelView(h, row),
             h.span.class(styles.time).attr('data-part', 'duration').children(duration),

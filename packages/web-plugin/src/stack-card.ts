@@ -187,18 +187,6 @@ export const stackRow = {
     touch: { width: '44px', height: '44px' },
     phone: { width: '44px', height: '44px' },
   }),
-  spinner: css.class({
-    flex: 'none',
-    alignSelf: 'center',
-    width: '12px',
-    height: '12px',
-    borderWidth: '1.5px',
-    borderStyle: 'solid',
-    borderColor: 'fg-subtle',
-    borderTopColor: 'transparent',
-    borderRadius: 'round',
-    animation: 'spin 0.9s linear infinite',
-  }),
   /** The word that says what the row is: Working. */
   word: css.class({ flex: 'none', fontWeight: 'semibold' }),
   /** What it does, in the code face (join `truncate` to cut it to one line): a command line, a tool call. */

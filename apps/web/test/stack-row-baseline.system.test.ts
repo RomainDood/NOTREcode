@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { stackCard, stackIcons, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { stackCard, stackIcons, stackRow, stackText, textShimmer } from '@notrecode/web-plugin/stack-card'
 import { Effect } from 'effect'
 import { openSession, platform, type Viewport } from '@notrecode/web-testing'
 
@@ -19,8 +19,7 @@ const row = `
   <div class="${stackCard} ${stackRow.card}" style="position:fixed;left:50%;top:260px;transform:translateX(-50%);width:min(720px, calc(100% - 32px));z-index:9999">
   <div id="baseline-row" class="${stackRow.line}">
     <button type="button" class="${stackRow.toggle}"><span class="${stackIcons.chevron}"></span></button>
-    <span class="${stackRow.spinner}"></span>
-    <span data-word class="${stackRow.word}">Working</span>
+    <span data-word class="${stackRow.word}"><span class="${textShimmer}" data-shimmer>Working</span></span>
     <span data-word class="${stackRow.detail} ${stackText}">Fs write path notes.txt · content hello</span>
     <span data-word class="${stackRow.duration}">1.6s</span>
     <button type="button" class="${stackRow.open}"><span data-word class="${stackRow.openWords}">Open in Runs</span><span class="${stackIcons.external}"></span></button>

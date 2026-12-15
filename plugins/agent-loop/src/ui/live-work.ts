@@ -7,7 +7,7 @@ import { runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
-import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { stackCard, stackIcons, stackReadable, stackRow, stackText, textShimmer } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, isAgentProgress } from '../contracts.ts'
 
@@ -267,8 +267,7 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .attr('data-tip', model.working ? 'Fold the steps' : 'Show the steps so far')
           .on('click', LiveWorkMessage.ToggledWorking())
           .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
-        h.span.class(stackRow.spinner).attr('aria-hidden', 'true'),
-        h.span.class(stackRow.word).attr('role', 'status').children('Working'),
+        h.span.class(stackRow.word).attr('role', 'status').children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
         h.span
           .class(classes(stackRow.detail, stackText))
           .attr('data-part', 'working-detail')

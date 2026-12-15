@@ -64,6 +64,31 @@ describe('web: the Working card names the tool call it holds', () => {
           )
           const card = page.locator('[data-part="working-items"] [data-part="working"]')
           const detail = yield* Effect.promise(() => card.locator('[data-part="working-detail"]').innerText())
+
+          // The working words shimmer instead of spinning beside them.
+          const animations = (selector: string) =>
+            Effect.promise(() =>
+              page.evaluate(query => Array.from(document.querySelectorAll(query)).map(element => getComputedStyle(element).animationName), selector),
+            )
+          const spinning = yield* animations('[data-part="working-items"] [data-part="working"] *, [data-running-tool], [data-running-tool] *')
+          assert.deepStrictEqual(
+            spinning.filter(name => name === 'spin'),
+            [],
+            'no element of the Working row or the running tool spins',
+          )
+          assert.deepStrictEqual(
+            yield* animations('[data-part="working-items"] [data-part="working"] [data-shimmer]'),
+            ['none'],
+            'reduced motion leaves the Working card word plain',
+          )
+          yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'no-preference' }))
+          assert.deepStrictEqual(
+            yield* animations('[data-part="working-items"] [data-part="working"] [data-shimmer]'),
+            ['shimmer'],
+            'the Working card word shimmers',
+          )
+          assert.deepStrictEqual(yield* animations('#messages [data-part="working"] [data-shimmer]'), ['shimmer'], 'the timeline Working label shimmers')
+          yield* Effect.promise(() => page.emulateMedia({ reducedMotion: 'reduce' }))
           yield* paths.shoot(page, 'working-row/desktop-01-running-tool.png')
 
           yield* fs.writeFileString(gate, '')

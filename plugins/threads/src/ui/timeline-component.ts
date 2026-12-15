@@ -20,6 +20,7 @@ import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
 import { type FileRef, type Item, MessageLines, type SteerStatus, TimelineRead, type ToolRow } from '@notrecode/threads/timeline'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { textShimmer } from '@notrecode/web-plugin/stack-card'
 import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
 import { messageCopyPayload, messageCopyTip } from '@notrecode/threads/web/message-copy'
 import type { IslandEvents } from '@notrecode/web-plugin'
@@ -878,10 +879,9 @@ const styles = {
     fontWeight: 'medium',
     '&::before, &::after': { content: '""', flex: 1, height: '1px', backgroundColor: 'accent' },
   }),
-  // DSH's working line: a label that pulses while the turn runs (static under reduced motion).
+  // DSH's working line: its word sweeps while the turn runs (plain under reduced motion).
   working: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, margin: 0, color: 'fg-muted', fontSize: 'xs' }),
-  // Live state pulses its opacity, the one loop DESIGN.md allows; the text keeps its contrast at every frame's peak.
-  workingLabel: css.class({ flex: 'none', color: 'fg', animation: 'pulse 1.6s ease-in-out infinite' }),
+  workingLabel: css.class({ flex: 'none', color: 'fg' }),
   workingClock: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   workingThought: css.class({ minWidth: 0, color: 'fg-subtle', fontStyle: 'italic' }),
   /** The fold and thought rows: one quiet line, a chevron that turns when open. */
@@ -2134,7 +2134,7 @@ export const Timeline = TimelineDef.make({
               .attr('data-part', 'working')
               .attr('role', 'status')
               .children(
-                h.span.class(styles.workingLabel).children('Working'),
+                h.span.class(styles.workingLabel).children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
                 h.span.class(styles.workingClock).children(item.since === 0 ? '' : `for ${TextKit.elapsed({ since: item.since, now: model.now })}`),
                 ...(item.thought === '' ? [] : [h.span.class(classes(styles.workingThought, truncate)).children(item.thought)]),
               ),

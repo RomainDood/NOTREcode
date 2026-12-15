@@ -5,6 +5,7 @@ import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { RunStates, runsWatch } from '@notrecode/runs/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { textShimmer } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, isAgentProgress } from '../contracts.ts'
 
@@ -120,18 +121,6 @@ const styles = {
     whiteSpace: 'nowrap',
     phone: { maxWidth: '120px' },
   }),
-  spinner: css.class({
-    flex: 'none',
-    width: '12px',
-    height: '12px',
-    borderWidth: '1.5px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderTopColor: 'fg-muted',
-    borderRadius: 'full',
-    animation: 'spin 0.9s linear infinite',
-    '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-  }),
   label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg' }),
   time: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
 }
@@ -162,8 +151,7 @@ export const RunningToolNoDeps = Def.make({
       .attr('data-tip', call.detail === '' ? call.label : call.detail)
       .attr('data-tip-side', 'top')
       .children(
-        h.span.class(styles.spinner).attr('aria-hidden', 'true'),
-        h.span.class(styles.label).children(call.label),
+        h.span.class(styles.label).children(h.span.class(textShimmer).attr('data-shimmer', '').children(call.label)),
         h.span
           .class(styles.time)
           .attr('data-part', 'running-time')

@@ -6,7 +6,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { stackCard, stackIcons, stackReadable, stackRow, stackText, textShimmer } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Record, Schema, Stream } from 'effect'
 import { processesFollow, processesList, processesShutdown, processesStop } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -190,8 +190,7 @@ const rowView = Def.fragment((h, model: Model, row: Row) => {
           .attr('aria-label', open ? `Fold ${row.name}` : `Show the output of ${row.name}`)
           .on('click', ProcessRowsMessage.Toggled({ name: row.name }))
           .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
-        h.span.class(stackRow.spinner).attr('aria-hidden', 'true'),
-        h.span.class(stackRow.word).attr('role', 'status').children('Working'),
+        h.span.class(stackRow.word).attr('role', 'status').children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
         h.span.class(classes(stackRow.detail, stackText)).attr('data-process-row-part', 'command').attrs(stackReadable(row.command)).children(row.command),
         h.span
           .class(stackRow.duration)

@@ -3,6 +3,7 @@ import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { textShimmer } from '@notrecode/web-plugin/stack-card'
 import { toastClasses } from '../ui/toast-classes.ts'
 
 /**
@@ -26,18 +27,6 @@ const noticeStyles = {
     paddingRight: 0.5,
     '&[data-status="connected"]': { color: 'fg-muted', animation: 'fade 600ms ease-out 1.6s reverse forwards' },
     phone: { minHeight: '44px', right: '8px' },
-  }),
-  spinner: css.class({
-    flex: 'none',
-    boxSizing: 'border-box',
-    width: '12px',
-    height: '12px',
-    borderWidth: '1.5px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderTopColor: 'fg-muted',
-    borderRadius: 'full',
-    animation: 'spin 0.9s linear infinite',
   }),
   glyph: css.class({ display: 'inline-flex', flex: 'none', color: 'fg-muted' }),
   closedGlyph: css.class({ display: 'inline-flex', flex: 'none', color: 'danger-ink' }),
@@ -115,8 +104,12 @@ export const connectionNotice = <M>(h: Html.H<M>, state: ConnectionState, action
     )
   if (!state.offlineShown) return null
   return card(state.status).children(
-    h.span.class(noticeStyles.spinner).attr('aria-hidden', 'true'),
-    h.span.class(noticeStyles.word).children(state.status === 'connecting' ? 'Connecting…' : 'Reconnecting…'),
+    h.span.class(noticeStyles.word).children(
+      h.span
+        .class(textShimmer)
+        .attr('data-shimmer', '')
+        .children(state.status === 'connecting' ? 'Connecting…' : 'Reconnecting…'),
+    ),
     h.span.class(noticeStyles.detail).attr('data-connection-countdown', '').children(retryWords(state)),
     h.span.class(noticeStyles.actions).children(retryButton('Retry now', buttonClasses.ghostSm)),
   )

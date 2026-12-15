@@ -44,7 +44,7 @@ const tokens = define.tokens({
   fontWeights: { normal: '400', medium: '500', semibold: '600' },
   lineHeights: { none: '1', snug: '1.35', tight: '1.5', code: '1.55', base: '1.6' },
   letterSpacings: { normal: '0', open: '0.01em', display: '-0.02em' },
-  durations: { instant: '0ms', fast: '120ms', base: '160ms', moderate: '200ms', slow: '280ms' },
+  durations: { instant: '0ms', fast: '120ms', base: '160ms', moderate: '200ms', slow: '280ms', shimmer: '2000ms' },
   easings: {
     out: 'cubic-bezier(0.23, 1, 0.32, 1)',
     'in-out': 'cubic-bezier(0.77, 0, 0.175, 1)',
@@ -381,6 +381,8 @@ export const notrecodePreset = define.preset(
       settled: { from: { backgroundColor: 'success-subtle' } },
       /** A working spinner (the composer's running tool, the stack's Working row): one turn, linear, repeated. */
       spin: { to: { transform: 'rotate(360deg)' } },
+      /** Working words: a quiet sweep of light across the text, repeated. */
+      shimmer: { from: { backgroundPosition: '100% 0' }, to: { backgroundPosition: '0% 0' } },
       /** A toast rising from the list's bottom edge: it moves sideways, so it cannot land on a control above it. */
       rise: { from: { opacity: 0, transform: 'translateX(8px)' } },
     },

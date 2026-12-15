@@ -200,6 +200,7 @@ dialog), `control` (none: a bordered control at rest has no shadow). On dark eac
 | `--notre-duration-base`     | 160 ms                          | popovers, tooltips, menu from a pointer |
 | `--notre-duration-moderate` | 200 ms                          | tab indicator, chevrons                 |
 | `--notre-duration-slow`     | 280 ms                          | drawer, sheets                          |
+| `--notre-duration-shimmer`  | 2000 ms                         | the working text sweep                  |
 | `--notre-ease-out`          | cubic-bezier(0.23, 1, 0.32, 1)  | everything entering                     |
 | `--notre-ease-in-out`       | cubic-bezier(0.77, 0, 0.175, 1) | on-screen movement                      |
 | `--notre-ease-drawer`       | cubic-bezier(0.32, 0.72, 0, 1)  | drawer, sheets                          |
@@ -211,8 +212,8 @@ dialog), `control` (none: a bordered control at rest has no shadow). On dark eac
    `bg-active` wash over its own fill, one step darker on a ghost or raised control and a filled one's fill one step
    deeper; 32 px × 0.98 moved 0.6 px and read as nothing (lead, 2026-12-06).
    Enter: opacity + 4 px rise from `scale(0.98)`, never `scale(0)`. Exit faster than enter.
-3. No animation on the palette, picker or anything opened by a key. Live state (a running tool, the streaming caret)
-   may pulse opacity; nothing else loops.
+3. No animation on the palette, picker or anything opened by a key. Live state may pulse opacity or sweep its words
+   (`textShimmer`); nothing else loops.
 4. Reduced motion: transforms drop, opacity fades stay (`base.css`).
 
 ## Iconography

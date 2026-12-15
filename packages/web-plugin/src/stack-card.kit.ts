@@ -1,6 +1,6 @@
 import { phoneTargets, truncate } from './design.ts'
 import { type KitEntry, kitLayout } from './kit.ts'
-import { stackCard, stackIcons, stackReadable, stackRow, stackText } from './stack-card.ts'
+import { stackCard, stackIcons, stackReadable, stackRow, stackText, textShimmer } from './stack-card.ts'
 
 export const stackCardKit: KitEntry = {
   id: 'stack-card',
@@ -9,7 +9,7 @@ export const stackCardKit: KitEntry = {
   source: "import { stackCard, stackRow, stackIcons, stackText } from '@notrecode/web-plugin/stack-card'",
   covers: ['@notrecode/web-plugin/stack-card'],
   description:
-    "DSH's stack above the composer: a thin bordered card per live row — the fold, a spinner, the word that says what it is, a mono line cut to one line, its duration, an open link — unfolding into an output tail and a foot of actions.",
+    "DSH's stack above the composer: a thin bordered card per live row — the fold, the word that says what it is and shimmers, a mono line cut to one line, its duration, an open link — unfolding into an output tail and a foot of actions.",
   keywords: ['working', 'process', 'progress', 'running', 'composer'],
   usage: 'h.div.class(classes(stackCard, stackRow.card)).children(h.div.class(stackRow.line).children(…))',
   examples: [
@@ -17,7 +17,7 @@ export const stackCardKit: KitEntry = {
       id: 'folded',
       label: 'Folded: one line, running',
       states: ['loading'],
-      code: "h.div.class(`${stackCard} ${stackRow.card}`).children(h.div.class(stackRow.line).children(h.span.class(stackRow.spinner), h.span.class(stackRow.word).children('Working'), h.span.class(`${stackRow.detail} ${stackText}`).children(command), h.span.class(stackRow.duration).children('12s')))",
+      code: "h.div.class(`${stackCard} ${stackRow.card}`).children(h.div.class(stackRow.line).children(h.span.class(stackRow.word).children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')), h.span.class(`${stackRow.detail} ${stackText}`).children(command), h.span.class(stackRow.duration).children('12s')))",
       render: (h, act) =>
         h.div
           .class(kitLayout.stack)
@@ -35,8 +35,7 @@ export const stackCardKit: KitEntry = {
                       .class(stackRow.toggle)
                       .on('click', act('Pressed Fold'))
                       .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
-                    h.span.class(stackRow.spinner).attr('aria-hidden', 'true'),
-                    h.span.class(stackRow.word).attr('role', 'status').children('Working'),
+                    h.span.class(stackRow.word).attr('role', 'status').children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
                     h.span
                       .class(`${stackRow.detail} ${stackText}`)
                       .attrs(stackReadable('pnpm exec vitest run plugins/ui-kit/test/coverage.test.ts'))
@@ -68,8 +67,7 @@ export const stackCardKit: KitEntry = {
                       .class(stackRow.toggle)
                       .on('click', act('Pressed Fold'))
                       .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
-                    h.span.class(stackRow.spinner).attr('aria-hidden', 'true'),
-                    h.span.class(stackRow.word).attr('role', 'status').children('Working'),
+                    h.span.class(stackRow.word).attr('role', 'status').children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
                     h.span.class(`${stackRow.title} ${truncate}`).children('Review the kit coverage'),
                     h.span.class(stackRow.duration).children('1m 04s'),
                   ),

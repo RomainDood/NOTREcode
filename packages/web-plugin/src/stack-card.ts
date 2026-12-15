@@ -9,6 +9,23 @@ import { css } from '@notrecode/design/css'
  *
  * Each row sets its own inset, so the stack narrows towards the composer as DSH's does.
  */
+/** A live word's quiet sweep: the text keeps its shape and its colour moves. Plain under reduced motion. */
+export const textShimmer = css.class({
+  '@media (prefers-reduced-motion: no-preference)': {
+    color: 'transparent',
+    animationName: 'shimmer',
+    animationDuration: 'shimmer',
+    animationTimingFunction: 'in-out',
+    animationIterationCount: 'infinite',
+    $raw: {
+      backgroundImage: 'linear-gradient(90deg, var(--notre-color-fg-muted) 40%, var(--notre-color-fg) 50%, var(--notre-color-fg-muted) 60%)',
+      backgroundSize: '300% 100%',
+      backgroundClip: 'text',
+      WebkitBackgroundClip: 'text',
+    },
+  },
+})
+
 export const stackCard = css.class({
   boxSizing: 'border-box',
   minWidth: 0,

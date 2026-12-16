@@ -27,6 +27,8 @@ import { threadsFacts } from '@notrecode/threads/facts'
 import { runsCancel, runsList, runsWatch } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
+import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
+import { subagentsCard } from '../src/ui-metadata.ts'
 import {
   agentChildren,
   agentDelegate,
@@ -810,6 +812,63 @@ describe('the subagents of each running turn', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs one held lead turn and one held subagent turn.
+    20_000,
+  )
+})
+
+describe('the Subagents card of a thread', () => {
+  it.live(
+    'shows a thread’s children delegated outside any turn, running first, so the card is always present while children exist',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-card-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'outside turn' })
+            // Delegated by the page, not by an agent turn: every row's parent_run is NULL (the case of ae2be877).
+            const delegated = yield* kernel.invoke(agentDelegate, {
+              threadId: thread.id,
+              tasks: [
+                { task: 'Task: count apples', title: 'quick', agent: 'worker' },
+                { task: 'Task: hold the line', title: 'held', agent: 'holder' },
+              ],
+            })
+            assert.lengthOf(delegated.children, 2)
+            const [quick, held] = delegated.children
+            assert.isDefined(quick)
+            assert.isDefined(held)
+            yield* kernel.stream(runsWatch, { runId: quick.runId }).pipe(
+              Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+              Stream.runHead,
+            )
+            const read = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
+            assert.deepStrictEqual(
+              read.rows.map(row => [row.name, row.mark]),
+              [
+                ['held', 'running'],
+                ['quick', 'passed'],
+              ],
+              'running children first, then the settled child the thread delegated outside a turn',
+            )
+            assert.deepInclude(read, { count: 2, running: 1, finished: 1, runningText: '1 running', finishedText: '1 finished' })
+            assert.deepInclude(read.rows[0], { id: held.runId, threadId: held.threadId, openThreadId: held.threadId })
+            const answer = yield* Schema.decodeUnknownEffect(Schema.Json)(read)
+            const card = ContextCards.view({ now: 0, card: subagentsCard, answer, threadId: thread.id })
+            assert.isNotNull(card, 'the Subagents card is present while the thread has children')
+            assert.strictEqual(card?.summary, '1 running · 1 finished')
+            assert.deepStrictEqual(
+              card?.rows.map(row => row.label),
+              ['held', 'quick'],
+            )
+            yield* Deferred.succeed(released, undefined)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
   )
 })

@@ -428,14 +428,19 @@ describe('reading the context cards', () => {
     ]),
   })
 
-  // Live clock: the budget is the input's, so the read answers within it instead of waiting on the hung card.
-  it.live('leaves out a card whose query never answers, so the column still loads', () =>
+  // Live clock: the budget is the input's, so the read answers within it instead of waiting on the hung card. Owner
+  // 2026-12-16: a slow query keeps its card with a quiet marker, so the card set never changes with load.
+  it.live('keeps a card whose query never answers, marked Could not read now, so the card set stays the same', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([uiHostPlugin(), demo, hanging])
       const read = yield* kernel.invoke(uiContextCards, { threadId: 't9', timeoutMillis: 50 })
       assert.deepStrictEqual(
-        read.map(card => card.id),
-        ['demo.plan', 'demo.where'],
+        read.map(card => [card.id, card.summary]),
+        [
+          ['demo.plan', 'Step 2 of 3'],
+          ['demo.where', 't9'],
+          ['demo.hang', 'Could not read now'],
+        ],
       )
     }).pipe(Effect.scoped),
   )

@@ -412,6 +412,24 @@ const rowOf = (rows: ContextCard['rows'], row: Schema.Json, threadId: string, vi
   ]
 }
 
+/** What a card shows when its query runs past the read budget: it keeps its place in the column with a quiet marker. */
+const unavailable = (card: ContextCard): ContextCardView => ({
+  id: `${card.plugin}.${card.id}`,
+  plugin: card.plugin,
+  title: card.title,
+  icon: card.icon ?? null,
+  needs: null,
+  summary: 'Could not read now',
+  delta: null,
+  deltaTip: null,
+  deltaShort: null,
+  facts: [],
+  rows: [],
+  actions: [],
+  island: card.island ?? null,
+  strip: card.strip === 'phone' ? 'phone' : card.strip === false ? 'never' : 'always',
+})
+
 /** The cards that need the person first, then by rank (default 1000), then by id: the column's order. */
 const ordered = (cards: ReadonlyArray<readonly [ContextCardView, number]>): ReadonlyArray<ContextCardView> =>
   [...cards]
@@ -429,9 +447,10 @@ const of = (entries: ReadonlyArray<unknown>): ReadonlyArray<ContextCard> => entr
  * Every card of a thread with something to say now, through `invoke` (an operation by id): `ui.contributions`, then each
  * card's query. A card whose query fails is left out: the column is never worth an error. A query that *dies* is left out
  * too — a thread without a workspace is a normal state (`workspace.root` refuses it with a recovery hint), and a decorative
- * column must never banner the screen it sits under.
+ * column must never banner the screen it sits under. A card whose query runs past the budget keeps its place with the
+ * quiet "Could not read now" line, so a slow query never makes the card set change from one read to the next.
  */
-/** How long one card's query may take before the card is left out: a hung plugin never holds the whole column. */
+/** How long one card's query may take before the card says "Could not read now": a hung plugin never holds the column. */
 const defaultCardTimeoutMillis = 5_000
 
 const read = <E>(
@@ -449,7 +468,7 @@ const read = <E>(
             Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
             Effect.map(answer => view({ card, answer, threadId: options.threadId, since: options.since, now })),
             Effect.timeoutOption(options.timeoutMillis ?? defaultCardTimeoutMillis),
-            Effect.map(Option.getOrNull),
+            Effect.map(shown => Option.match(shown, { onNone: () => unavailable(card), onSome: value => value })),
             Effect.catchCause(() => Effect.succeed(null)),
             Effect.map(shown => (shown === null ? [] : [[shown, card.rank ?? 1000] as const])),
           ),

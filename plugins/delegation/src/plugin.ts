@@ -787,10 +787,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         readonly parent: string | null
         readonly depth: number
         readonly views: Effect.Effect<ReadonlyMap<string, ToolView>, never, Kernel>
+        /** The run read already, when the caller classified this row first. */
+        readonly run?: Option.Option<typeof runsGet.output.Type>
       }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const run = yield* Effect.option(kernel.invoke(runsGet, { runId: input.row.run_id }))
+          const run = input.run ?? (yield* Effect.option(kernel.invoke(runsGet, { runId: input.row.run_id })))
           const settled = Option.match(run, { onNone: () => true, onSome: found => RunStates.isTerminal(found.state) })
           const state: TurnChild['state'] = Option.match(run, {
             onNone: () => 'failed',
@@ -983,20 +985,59 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const recentSettled = 25
       /**
        * One thread's subagents for its card and its expanded list: the ones still working first (in start order), then
-       * the recent settled ones, newest end first. Its recent turns' children (delegations and a CLI's own subagents)
-       * and the delegations made outside any turn are gathered once and deduplicated by id.
+       * the recent settled ones, newest end first. Every delegation its coordinator recorded — whether it ran inside a
+       * turn or outside one — plus a CLI's own Agent calls from the thread's newest 1 000 messages, deduplicated by id.
+       * Bounded so a long CLI thread cannot make the card's read slow enough to drop it: the card stays there while the
+       * thread has children.
        */
       const threadSubagents = (threadId: string) =>
         Effect.gen(function* () {
-          const recent = yield* recentTurnsOf(threadId)
-          const perTurn = yield* Effect.forEach(recent, turn => turnChildren({ threadId, runId: turn.runId }), { concurrency: 2 })
-          const outside = (yield* byParent(threadId)).filter(row => row.parent_run === null)
+          const kernel = yield* Kernel
           const views = yield* Effect.cached(toolViews)
-          const outsideRows = yield* Effect.forEach(outside.slice(-recentSettled), row => childRow({ row, parent: null, depth: 0, views }), {
-            concurrency: 4,
+          // Delegations: classified once, every running one kept and the recent settled ones capped.
+          const rows = yield* byParent(threadId)
+          const states = yield* Effect.forEach(rows, row => Effect.map(Effect.option(kernel.invoke(runsGet, { runId: row.run_id })), run => ({ row, run })), {
+            concurrency: 8,
+          })
+          const isActive = (run: Option.Option<typeof runsGet.output.Type>) => Option.exists(run, detail => !RunStates.isTerminal(detail.state))
+          const activeRows = states.filter(({ run }) => isActive(run))
+          const settledRows = states
+            .filter(({ run }) => !isActive(run))
+            .toSorted(
+              (a, b) =>
+                Option.match(b.run, { onNone: () => 0, onSome: detail => detail.updatedAt }) -
+                  Option.match(a.run, { onNone: () => 0, onSome: detail => detail.updatedAt }) || a.row.created_at - b.row.created_at,
+            )
+            .slice(0, recentSettled)
+          const delegatedActive = yield* Effect.forEach(activeRows, ({ row, run }) => childRow({ row, parent: null, depth: 0, views, run }), {
+            concurrency: 6,
+          })
+          const delegatedSettled = yield* Effect.forEach(settledRows, ({ row, run }) => childRow({ row, parent: null, depth: 0, views, run }), {
+            concurrency: 6,
+          })
+          // CLI subagents: the newest messages only, never a long thread's whole transcript.
+          const messages = yield* turnMessages(threadId, 0, 2)
+          const launching = CallSubagents.launchingRuns(messages).slice(0, 8)
+          const cli = yield* Effect.gen(function* () {
+            if (launching.length === 0) return [] as ReadonlyArray<TurnChild>
+            const map = yield* views
+            const now = yield* Clock.currentTimeMillis
+            const runs = yield* Effect.forEach(launching, runId => Effect.map(Effect.option(kernel.invoke(runsGet, { runId })), run => ({ runId, run })), {
+              concurrency: 6,
+            })
+            return runs.flatMap(({ runId, run }) =>
+              cliTurnChildren({
+                messages,
+                runId,
+                turnSettled: Option.match(run, { onNone: () => true, onSome: detail => RunStates.isTerminal(detail.state) }),
+                turnStopped: Option.exists(run, detail => detail.state === 'cancelled' || detail.state === 'failed'),
+                views: map,
+                now,
+              }).filter(child => child.parent === null),
+            )
           })
           const byId = new Map<string, TurnChild>()
-          for (const child of [...perTurn.flat(), ...outsideRows]) if (!byId.has(child.id)) byId.set(child.id, child)
+          for (const child of [...delegatedActive, ...delegatedSettled, ...cli]) if (!byId.has(child.id)) byId.set(child.id, child)
           const all = [...byId.values()]
           const active = all.filter(child => child.state === 'running').toSorted((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
           const settled = all

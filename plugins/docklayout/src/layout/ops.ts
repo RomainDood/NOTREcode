@@ -723,7 +723,7 @@ const pinPanel = (layout: Layout, options: { readonly panel: PanelId; readonly p
   const panel = layout.panels[options.panel]
   const group = groupOf(layout, options.panel)
   if (panel === undefined || group === undefined || (panel.pinned === true) === options.pinned) return layout
-  const { pinned: _previous, ...rest } = panel
+  const { pinned: _previous, preview: _preview, ...rest } = panel
   const others = group.panels.filter(id => id !== panel.id)
   const [first, ...tail] = [...others.filter(id => isPinned(layout, id)), panel.id, ...others.filter(id => !isPinned(layout, id))]
   if (first === undefined) return layout

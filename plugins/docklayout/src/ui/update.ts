@@ -772,7 +772,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     const focused = group === undefined ? undefined : model.layout.panels[group.active]
     const target = message.panel === undefined ? (message.replace === true ? focused : undefined) : model.layout.panels[message.panel]
     if (message.preview === true && !model.phone) {
-      const previewTab = group?.panels.map(id => model.layout.panels[id]).find(panel => panel?.preview === true)
+      const previewTab = group?.panels.map(id => model.layout.panels[id]).find(panel => panel?.preview === true && panel.pinned !== true)
       if (previewTab?.kind === message.kind)
         return commit(
           model,
@@ -786,7 +786,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
             { panel: previewTab.id },
           ),
         )
-      if (message.replace === true && target?.kind === message.kind)
+      if (message.replace === true && target?.kind === message.kind && target.pinned !== true)
         return commit(
           model,
           Layouts.activatePanel(
@@ -804,7 +804,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       const previewLayout = Layouts.openPanel(model.layout, message.title === undefined ? previewPlaced : { ...previewPlaced, title: message.title })
       return commit(model, evict(model, previewLayout, previewId), [FocusSelector.make({ selector: tabSelector(previewId, model.phone) })])
     }
-    if (target?.kind === message.kind)
+    // A pinned tab is never retargeted (a browser's pinned tab, VS Code's pinned editor): another thread opens in a
+    // tab of its own instead, leaving the pinned one on what it showed.
+    if (target?.kind === message.kind && target.pinned !== true)
       return commit(
         model,
         // The retargeted panel is shown, also when another area had the focus (a phone showing Usage).

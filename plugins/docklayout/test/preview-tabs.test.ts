@@ -82,6 +82,34 @@ describe('preview tabs', () => {
     expect(threads).toContain('d')
   })
 
+  it('a pinned tab is never replaced by another open: the new thread opens in a tab of its own', async () => {
+    const { send, current } = await setup()
+    send(opened('a'))
+    const a = threadPanels(current())[0]
+    send(LayoutMessage.PinnedTab({ panel: a?.id ?? '', pinned: true }))
+    send(opened('b', { replace: true }))
+    const panels = threadPanels(current())
+    expect(panels).toHaveLength(2)
+    expect(panels.find(panel => panel.id === a?.id)).toMatchObject({ params: { threadId: 'a' }, pinned: true })
+    expect(panels.find(panel => panel.params['threadId'] === 'b')).toBeDefined()
+    expect(panels.find(panel => panel.params['threadId'] === 'b')?.pinned).toBeUndefined()
+    expect(current().layout.groups.g1?.active).toBe(panels.find(panel => panel.params['threadId'] === 'b')?.id)
+  })
+
+  it('a pinned tab that was previewed is kept as a normal tab, so a later preview opens beside it', async () => {
+    const { send, current } = await setup()
+    send(opened('a', { preview: true }))
+    const a = threadPanels(current())[0]
+    send(LayoutMessage.PinnedTab({ panel: a?.id ?? '', pinned: true }))
+    expect(threadPanels(current())[0]).toMatchObject({ pinned: true })
+    expect(threadPanels(current())[0]?.preview).toBeUndefined()
+    send(opened('b', { preview: true }))
+    const panels = threadPanels(current())
+    expect(panels).toHaveLength(2)
+    expect(panels.find(panel => panel.id === a?.id)).toMatchObject({ params: { threadId: 'a' }, pinned: true })
+    expect(panels.find(panel => panel.params['threadId'] === 'b')?.preview).toBe(true)
+  })
+
   it('on a phone a preview open replaces the focused tab and is not marked preview', async () => {
     const { send, current } = await setup()
     send(LayoutMessage.ChangedViewport({ phone: true }))

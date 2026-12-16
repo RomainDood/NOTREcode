@@ -1,6 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design'
+import { offerParams, railAddOffers } from '@notrecode/web-plugin/panel-offers'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
 import type { Group, Panel, RailFolder } from '../layout/schema.ts'
@@ -190,6 +191,7 @@ interface ListedKind {
   readonly newTab?: boolean
   readonly instanceKey?: string
   readonly params?: ReadonlyArray<string>
+  readonly needs?: ReadonlyArray<string>
   readonly opensIn?: string
   readonly rail?: boolean
 }
@@ -201,6 +203,8 @@ export interface RailPopoverInputs<M, R> {
   /** The layout's Message constructors, lent so this chunk shares no module with the page's first load. */
   readonly messages: typeof Messages
   readonly kinds: ReadonlyArray<ListedKind>
+  /** The thread the page has focused (`''` when none): a thread view is offered while one is focused and opens on it. */
+  readonly focusedThreadId: string
   readonly iconOf: (kind: string | undefined) => string
   /** The icons a folder may wear, as the host declares them (`LayoutViewInputs.folderIcons`). */
   readonly folderIcons: ReadonlyArray<{ readonly name: string; readonly icon: string }>
@@ -361,9 +365,12 @@ const folderContents = <M, R>(inputs: RailPopoverInputs<M, R>, shown: FolderShow
   ]
 }
 
+const kindOfPanel = (inputs: { readonly kinds: ReadonlyArray<ListedKind> }, kind: string): ListedKind | undefined =>
+  inputs.kinds.find(candidate => candidate.id === kind)
+
 /**
- * What the rail `+` lists: views that open without params, are not on this rail yet and do not ask for the main area
- * unless they also ask for the rail (Usage opens wide but keeps its rail tab), the ones shown most recently first.
+ * What the rail `+` lists: every offer the shared registry policy allows (a thread view while one is focused, never one
+ * needing a named value), not on this rail yet, the ones shown most recently first.
  */
 const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArray<string>) => {
   const recent = inputs.model.recent.flatMap(id => inputs.model.layout.panels[id]?.kind ?? [])
@@ -371,16 +378,7 @@ const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArr
     const at = recent.indexOf(id)
     return at === -1 ? recent.length : at
   }
-  return inputs.kinds
-    .filter(
-      kind =>
-        kind.newTab !== true &&
-        (kind.opensIn !== 'main' || kind.rail === true) &&
-        kind.instanceKey === undefined &&
-        (kind.params ?? []).length === 0 &&
-        !onRail.includes(kind.id),
-    )
-    .toSorted((a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title))
+  return railAddOffers(inputs.kinds, { threadId: inputs.focusedThreadId, onRail }).toSorted((a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title))
 }
 
 /** The icon a folder picked, beside its name on a phone's sheet; none while it previews its views. */
@@ -457,8 +455,18 @@ const addContents = <M, R>(
     kind => query === '' || [kind.title, kind.id, kind.keywords ?? ''].some(words => words.toLowerCase().includes(query)),
   )
   // A view open elsewhere (one instance) moves onto the rail: the + adds to the sidebar, it does not only show.
-  const openKind = (kind: string) =>
-    wrap(LayoutMessage.OpenedPanel({ kind, params: {}, to: { _tag: 'Dock', side: options.side, index: options.end }, move: true }))
+  const openKind = (kind: ListedKind | string) => {
+    const found = typeof kind === 'string' ? kindOfPanel(inputs, kind) : kind
+    const id = typeof kind === 'string' ? kind : kind.id
+    return wrap(
+      LayoutMessage.OpenedPanel({
+        kind: id,
+        params: found === undefined ? {} : offerParams(found, { threadId: inputs.focusedThreadId }),
+        to: { _tag: 'Dock', side: options.side, index: options.end },
+        move: true,
+      }),
+    )
+  }
   // The views hidden from this rail come first, each one click from coming back (owner round 33 item 9).
   const titled = (panel: Panel) => query === '' || inputs.titleOf(panel).toLowerCase().includes(query)
   const hidden = Rail.hiddenOf(Layouts.docksOf(model.layout)[options.side])
@@ -503,7 +511,7 @@ const addContents = <M, R>(
         const [firstHidden] = hidden
         if (firstHidden !== undefined) return showHidden(firstHidden)
         const first = kinds[0]
-        return first === undefined ? undefined : openKind(first.id)
+        return first === undefined ? undefined : openKind(first)
       }),
     h.div
       .attr('role', 'menu')
@@ -529,7 +537,7 @@ const addContents = <M, R>(
                 .attr('role', 'menuitem')
                 .class(inputs.classes.menuItem)
                 .attr('data-wb-rail-add-kind', kind.id)
-                .on('click', openKind(kind.id))
+                .on('click', openKind(kind))
                 .children(
                   h.span
                     .class(inputs.classes.icon)

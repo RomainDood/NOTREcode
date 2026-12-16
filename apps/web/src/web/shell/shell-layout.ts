@@ -97,6 +97,8 @@ const registerShellKinds = (registry: ShellRegistry): void => {
     id: shellKinds.settingsSection,
     title: 'Settings section',
     icon: iconMasks.settings,
+    params: ['section'],
+    needs: ['section'],
     instanceKey: 'section',
   })
   registry.registerKind({

@@ -5,6 +5,7 @@ import { PanelBadges } from '@notrecode/runtime-contracts/ui'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
+import { focusedThread } from '@notrecode/web-plugin/focused-thread'
 import { type OpenableView, PagePanels } from '@notrecode/web-plugin/page-panels'
 import { panelIcons } from '@notrecode/web-plugin/panel'
 import { grabHandle } from '@notrecode/web-plugin/grip'
@@ -12,8 +13,9 @@ import { Effect, Layer, Option, Schema } from 'effect'
 
 /**
  * DSH's "Choose a view" (owner round 8, item 6): the views this page can open, each with its glyph, name and one line,
- * a search over them, and a pick that opens the view in this tab's place. Only views of the whole installation: a view
- * of one thread opens from that thread. A view whose plugin is off is left out.
+ * a search over them, and a pick that opens the view in this tab's place. The list comes from the same `panelOffers`
+ * policy as the rail `+`: a view of one thread is offered while a thread is focused and opens on it. A view whose plugin
+ * is off is left out.
  */
 
 const View = Schema.Struct({
@@ -23,6 +25,10 @@ const View = Schema.Struct({
   icon: Schema.NullOr(Schema.String),
   /** The plugin whose view it is; `null` for the page's own. */
   plugin: Schema.NullOr(Schema.String),
+  /** More words the view matches on (`PanelKind.keywords`). */
+  keywords: Schema.optionalKey(Schema.String),
+  /** Whether it shows one thread, so a pick hands it the focused thread. */
+  thread: Schema.optionalKey(Schema.Boolean),
   /** How many things wait in it (its kind's badge); 0 draws no pill. */
   count: Schema.Int,
   tone: Schema.Literals(['accent', 'danger']),
@@ -46,7 +52,7 @@ export const LauncherMessage = UiSchema.TaggedEnum({
 /** The installation's plugins that are on, as `plugins.list` answers; only the fields the launcher reads. */
 const Plugins = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String }))
 
-/** The views to offer: the page's own list, less thread views, at once; nothing here waits on the server. */
+/** The views to offer: the page's own list from the shared offers, at once; nothing here waits on the server. */
 export class LoadViews extends Command.Service<LoadViews>()('launcher/LoadViews', { args: {}, success: LauncherMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -57,13 +63,14 @@ export class LoadViews extends Command.Service<LoadViews>()('launcher/LoadViews'
           Effect.map(listed =>
             LauncherMessage.Loaded({
               views: listed
-                .filter(view => !view.bound)
                 .map(view => ({
                   kind: view.kind,
                   title: view.title,
                   description: view.description ?? null,
                   icon: view.icon ?? null,
                   plugin: view.plugin ?? null,
+                  keywords: view.keywords ?? '',
+                  thread: view.thread === true,
                   count: 0,
                   tone: view.badge?.tone ?? 'accent',
                 }))
@@ -107,7 +114,7 @@ export class Refine extends Command.Service<Refine>()('launcher/Refine', { args:
             Effect.promise(() => panels.views()).pipe(
               Effect.flatMap(listed =>
                 Effect.forEach(
-                  listed.filter(view => !view.bound && view.badge !== undefined),
+                  listed.filter(view => view.badge !== undefined),
                   view => Effect.map(countOf(view), count => ({ kind: view.kind, count })),
                   { concurrency: 'unbounded' },
                 ),
@@ -249,20 +256,23 @@ const Model = Schema.Struct({
 })
 type Model = typeof Model.Type
 
-/** The views the search keeps: every word in the name or the line. */
+/** The views the search keeps: every word in the name, the line or the declared keywords. */
 const shown = (model: Model): ReadonlyArray<View> => {
   const words = model.query
     .trim()
     .toLowerCase()
     .split(/\s+/u)
     .filter(word => word !== '')
-  return model.views.filter(view => words.every(word => `${view.title} ${view.description ?? ''}`.toLowerCase().includes(word)))
+  return model.views.filter(view => words.every(word => `${view.title} ${view.description ?? ''} ${view.keywords ?? ''}`.toLowerCase().includes(word)))
 }
 
 const Def = Html.component({ name: 'Launcher', model: Model, message: LauncherMessage, events: IslandEvents })
 
-/** A pick replaces this tab with the view: the launcher was only the way there. */
-const opened = (kind: string) => IslandEvents.OpenPanel({ kind, params: {}, replace: true })
+/** A pick replaces this tab with the view: the launcher was only the way there, on the focused thread when it shows one. */
+const opened = (view: { readonly kind: string; readonly thread?: boolean | undefined }) => {
+  const threadId = view.thread === true ? focusedThread.current() : ''
+  return IslandEvents.OpenPanel({ kind: view.kind, params: threadId === '' ? {} : { threadId }, replace: true })
+}
 
 /** The new-thread page's kind: it leads the launcher as New thread, not as one view among the others. */
 const newThreadKind = 'thread'
@@ -398,7 +408,7 @@ export const LauncherNoDeps = Def.make({
       const next = $.evolve({ views, loaded: true, pending: false })
       const first = $.model.pending ? shown(next.model)[0] : undefined
       // The tab is replaced by the view the Enter named: nothing left to refine.
-      return first === undefined ? next.run(Refine.make()) : next.emit(opened(first.kind))
+      return first === undefined ? next.run(Refine.make()) : next.emit(opened(first))
     },
     Refined: ($, { off, counts }) =>
       $.evolve({
@@ -407,12 +417,12 @@ export const LauncherNoDeps = Def.make({
         ),
       }),
     Typed: ($, { query }) => $.evolve({ query }),
-    Picked: ($, { kind }) => $.evolve({}).emit(opened(kind)),
+    Picked: ($, { kind }) => $.evolve({}).emit(opened($.model.views.find(view => view.kind === kind) ?? { kind })),
     StartedProject: $ => $.evolve({}).emit(IslandEvents.OpenPanel({ kind: newThreadKind, params: { threadId: '', add: 'clone' }, replace: true })),
     Submitted: $ => {
       if (!$.model.loaded) return $.evolve({ pending: true })
       const first = shown($.model)[0]
-      return first === undefined ? $.evolve({}) : $.evolve({}).emit(opened(first.kind))
+      return first === undefined ? $.evolve({}) : $.evolve({}).emit(opened(first))
     },
   },
   view: (h, model) => {

@@ -81,8 +81,8 @@ describe('tab strip', () => {
           yield* Effect.promise(() => page.locator(`${strip} [data-wb-new-tab]`).click())
           yield* stripTabs(2)
           yield* Effect.promise(() => page.locator('[data-launcher] [data-launcher-start="thread"]').waitFor({ timeout: 30_000 }))
-          // Views of one thread are left out: they open from that thread.
-          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-launcher] [data-launcher-view="review"]').count()), 0)
+          // A view of one thread is offered while that thread is focused, as the rail `+` lists it (owner round 1216).
+          assert.isAtLeast(yield* Effect.promise(() => page.locator('[data-launcher] [data-launcher-view="review"]').count()), 1)
           yield* paths.shoot(page, 'tabs/desktop-tabs-01b-launcher.png')
           yield* Effect.promise(() => page.locator('[data-launcher] [data-launcher-start="thread"]').click())
           yield* Effect.promise(() => page.locator('[data-launcher]').waitFor({ state: 'detached', timeout: 10_000 }))

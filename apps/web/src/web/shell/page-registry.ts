@@ -2,7 +2,9 @@ import { resolveSlot } from '@notrecode/docklayout/order'
 import { createRegistry, slotItemKey } from '@notrecode/docklayout/ui/body'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
+import { focusedThread } from '@notrecode/web-plugin/focused-thread'
 import { pagePanels } from '@notrecode/web-plugin/page-panels'
+import { panelOffers } from '@notrecode/web-plugin/panel-offers'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
@@ -27,24 +29,19 @@ ShellLayout.registerKinds(pageRegistry)
 // replaces it with `replace: settingControls.pickerId(kind)` or draws first with a lower `rank`.
 registerSettingPickers(pageRegistry)
 
-// What a plugin's view may offer to open (the new tab's launcher): every kind but the new-tab one, a thread tab as New
-// thread. A kind whose params name a thread shows one thread, and one that needs a param opens only bound to it. The shell's descriptions
-// load with the list, never with the first paint.
+// What a plugin's view may offer to open (the new tab's launcher, from the same offers the rail `+` lists): a thread tab
+// as New thread, a thread view while one is focused, so it opens on that thread as `page.panel.open` does. The shell's
+// descriptions load with the list, never with the first paint.
 pagePanels.provide(() =>
   import('./view-descriptions.ts').then(({ viewDescriptions }) =>
-    pageRegistry.kinds().flatMap(kind =>
-      kind.newTab === true
-        ? []
-        : [
-            {
-              kind: kind.id,
-              title: kind.id === shellKinds.thread ? 'New thread' : kind.title,
-              ...Struct.pick(kind, ['icon', 'plugin', 'badge']),
-              description: kind.description ?? viewDescriptions.get(kind.id),
-              bound: (kind.params ?? []).includes('threadId') || (kind.needs ?? []).length > 0,
-            },
-          ],
-    ),
+    panelOffers(pageRegistry.kinds(), { threadId: focusedThread.current() }).map(kind => ({
+      kind: kind.id,
+      title: kind.id === shellKinds.thread ? 'New thread' : kind.title,
+      ...Struct.pick(kind, ['icon', 'plugin', 'badge', 'keywords']),
+      params: kind.params ?? [],
+      thread: (kind.params ?? []).includes('threadId') || (kind.needs ?? []).includes('threadId'),
+      description: kind.description ?? viewDescriptions.get(kind.id),
+    })),
   ),
 )
 

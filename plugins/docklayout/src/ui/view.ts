@@ -1075,6 +1075,8 @@ export interface LayoutViewInputs<M, RV = never> {
    * start a thread and whose ceiling refuses the views the list offers.
    */
   readonly newTab?: boolean
+  /** The thread the page has focused (`''` when none): the rail `+` opens a thread view on it, as the palette does. */
+  readonly focusedThreadId?: string | undefined
   /** Drawn instead of a tab's title when it answers one: the host's field that edits a title in place. */
   readonly tabLabel?: (panel: Panel) => LayoutChild<M, RV> | null | undefined
   /** Draws a panel whose kind has no body (the shell's own views). */
@@ -2274,6 +2276,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       wrap,
       messages: LayoutMessage,
       kinds: registry.kinds(),
+      focusedThreadId: inputs.focusedThreadId ?? '',
       iconOf: kind => (kind === undefined ? undefined : kindLook(kind)?.icon) ?? glyphs.sidebar,
       folderIcons: inputs.folderIcons ?? [],
       titleOf,

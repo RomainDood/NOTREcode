@@ -166,7 +166,10 @@ describe('shell actions: one list for the palette and WebMCP', () => {
         [ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.plugin', params: { plugin: 'usage' } } })],
       )
       const views = await pagePanels.views()
-      assert.isTrue(views.find(view => view.kind === 'test.plugin')?.bound, 'the launcher leaves a bound view out')
+      assert.isUndefined(
+        views.find(view => view.kind === 'test.plugin'),
+        'the launcher leaves a view needing a named value out',
+      )
     } finally {
       remove()
     }

@@ -156,72 +156,103 @@ const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
     ),
   )
 
+/** A key the central dispatcher answered, and whether the browser's own default must stay cancelled. */
+interface KeyOutcome {
+  readonly message: ShellMessage
+  readonly prevent: boolean
+  readonly stopPropagation?: boolean
+}
+
 /**
+ * The page's own keys, resolved synchronously from the press: the native listener runs `preventDefault` before it
+ * returns, which a `Stream.fromEventListener` pipeline only did later, after the browser had already opened its print or
+ * find sheet.
+ *
  * ⌘K / Ctrl-K anywhere, Mod+. on a list row a plugin's `RowKind` names, and Escape while an overlay or the phone drawer
  * is open: the keys the page answers outside a field's own. The drawer's Escape is here too: the focus may still be on
  * the button that opened it. `/` outside a field goes to the thread search (Linear's), and Alt+↑/↓ to the previous or
  * next thread (Slack's, VS Code's). While the focused thread replays, `,` and `.` step its events and Escape goes back
  * to live (`WebCommands.keys(actions)` decides which, from the frame).
  */
-const keys = (open: { readonly palette: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean }, registry: ShellRegistry) =>
-  Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(
-    Stream.flatMap((event): Stream.Stream<ShellMessage> => {
-      const plainMod = isMod(event) && !event.altKey && !event.shiftKey
-      if (plainMod && (event.key.toLowerCase() === 'k' || (event.key === '.' && !open.palette))) {
-        event.preventDefault()
-        // What had the focus when the palette opened: closing it gives the caret back there, not to the composer. A
-        // focused list row a plugin's `RowKind` names (never a text field) opens the palette on its actions.
-        const row = rowPress?.rowAt(rowLookup(registry), event.target)
-        const keys = event.key === '.' ? 'Mod+.' : 'Mod+K'
-        const from = event.target instanceof HTMLElement ? event.target.id : ''
-        return Stream.make(row === undefined ? ShellMessage.PressedShortcut({ keys, from }) : ShellMessage.PressedShortcut({ keys, from, row }))
+const keyOutcome = (
+  event: KeyboardEvent,
+  open: { readonly palette: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean },
+  registry: ShellRegistry,
+): KeyOutcome | undefined => {
+  const plainMod = isMod(event) && !event.altKey && !event.shiftKey
+  if (plainMod && (event.key.toLowerCase() === 'k' || (event.key === '.' && !open.palette))) {
+    // What had the focus when the palette opened: closing it gives the caret back there, not to the composer. A
+    // focused list row a plugin's `RowKind` names (never a text field) opens the palette on its actions.
+    const row = rowPress?.rowAt(rowLookup(registry), event.target)
+    const keys = event.key === '.' ? 'Mod+.' : 'Mod+K'
+    const from = event.target instanceof HTMLElement ? event.target.id : ''
+    return {
+      message: row === undefined ? ShellMessage.PressedShortcut({ keys, from }) : ShellMessage.PressedShortcut({ keys, from, row }),
+      prevent: true,
+      stopPropagation: true,
+    }
+  }
+  // The palette's body answers its own Escape (back one level from a row's actions or their form, then closed): it
+  // has already redrawn by now, so the press it answered is known by its cancelled default, not by where it landed.
+  // The model seat's picker answers its own Escape (its popover's close).
+  if (event.key === 'Escape' && !event.defaultPrevented && (open.palette || open.sidebar))
+    return { message: ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }), prevent: true }
+  // Escape stops following from the page's own listener, so a press that lands before follow mode's lazy chunk is in
+  // still ends it (owner round 40: Escape always stops).
+  if (event.key === 'Escape' && open.following && !event.defaultPrevented) return { message: ShellMessage.Unfollowed(), prevent: false }
+  if (event.key === '/' && !isMod(event) && !event.altKey && !editable(event.target))
+    return { message: ShellMessage.PressedShortcut({ keys: '/', from: '' }), prevent: true }
+  if (
+    event.altKey &&
+    !isMod(event) &&
+    !event.shiftKey &&
+    (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+    !event.defaultPrevented &&
+    !ownsAltArrows(event.target)
+  )
+    return { message: ShellMessage.PressedShortcut({ keys: `Alt+${event.key}`, from: '' }), prevent: true }
+  // The scrubber's own range takes no text, so the step keys still answer while it has the focus.
+  const typing = editable(event.target) && !(event.target instanceof HTMLInputElement && event.target.type === 'range')
+  if (open.replay && (event.key === ',' || event.key === '.') && !isMod(event) && !event.altKey && !event.defaultPrevented && !typing)
+    return { message: ShellMessage.PressedShortcut({ keys: event.key, from: '' }), prevent: true }
+  // Not cancelled: an open dialog still closes on its own Escape, and the binding holds only once no overlay is open.
+  if (open.replay && event.key === 'Escape' && !event.defaultPrevented && !typing)
+    return { message: ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }), prevent: false }
+  // A key a page command's own binding names (`PageCommand.keys`, or the page's `key-bindings.ts`, such as Mod+F for
+  // Find in thread): only one the page does not keep for another meaning and no other plugin claims. Every bound
+  // Mod/Ctrl chord cancels the browser's native command here, once, rather than in each handler.
+  const chord = WebKeys.chordOf(event)
+  if (chord !== undefined && !event.defaultPrevented) {
+    const bound = [...WebKeys.bindings, ...WebKeys.contributed(registry.pageCommands()).bindings].some(binding => binding.keys === chord)
+    if (bound)
+      return {
+        message: ShellMessage.PressedShortcut({ keys: chord, from: event.target instanceof HTMLElement ? event.target.id : '' }),
+        prevent: true,
+        stopPropagation: true,
       }
-      // The palette's body answers its own Escape (back one level from a row's actions or their form, then closed): it
-      // has already redrawn by now, so the press it answered is known by its cancelled default, not by where it landed.
-      // The model seat's picker answers its own Escape (its popover's close).
-      if (event.key === 'Escape' && !event.defaultPrevented && (open.palette || open.sidebar)) {
-        event.preventDefault()
-        return Stream.make(ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }))
-      }
-      // Escape stops following from the page's own listener, so a press that lands before follow mode's lazy chunk is in
-      // still ends it (owner round 40: Escape always stops).
-      if (event.key === 'Escape' && open.following && !event.defaultPrevented) return Stream.make(ShellMessage.Unfollowed())
-      if (event.key === '/' && !isMod(event) && !event.altKey && !editable(event.target)) {
-        event.preventDefault()
-        return Stream.make(ShellMessage.PressedShortcut({ keys: '/', from: '' }))
-      }
-      if (
-        event.altKey &&
-        !isMod(event) &&
-        !event.shiftKey &&
-        (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
-        !event.defaultPrevented &&
-        !ownsAltArrows(event.target)
-      ) {
-        event.preventDefault()
-        return Stream.make(ShellMessage.PressedShortcut({ keys: `Alt+${event.key}`, from: '' }))
-      }
-      // The scrubber's own range takes no text, so the step keys still answer while it has the focus.
-      const typing = editable(event.target) && !(event.target instanceof HTMLInputElement && event.target.type === 'range')
-      if (open.replay && (event.key === ',' || event.key === '.') && !isMod(event) && !event.altKey && !event.defaultPrevented && !typing) {
-        event.preventDefault()
-        return Stream.make(ShellMessage.PressedShortcut({ keys: event.key, from: '' }))
-      }
-      // Not cancelled: an open dialog still closes on its own Escape, and the binding holds only once no overlay is open.
-      if (open.replay && event.key === 'Escape' && !event.defaultPrevented && !typing)
-        return Stream.make(ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }))
-      // A key a page command's own binding names (`PageCommand.keys`, or the page's `key-bindings.ts`, such as Mod+F for
-      // Find in thread): only one the page does not keep for another meaning and no other plugin claims.
-      const chord = WebKeys.chordOf(event)
-      if (chord !== undefined && !event.defaultPrevented) {
-        const bound = [...WebKeys.bindings, ...WebKeys.contributed(registry.pageCommands()).bindings].some(binding => binding.keys === chord)
-        if (bound) {
-          event.preventDefault()
-          return Stream.make(ShellMessage.PressedShortcut({ keys: chord, from: event.target instanceof HTMLElement ? event.target.id : '' }))
+  }
+  return undefined
+}
+
+const keys = (
+  open: { readonly palette: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean },
+  registry: ShellRegistry,
+): Stream.Stream<ShellMessage> =>
+  Stream.callback<ShellMessage>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const listener = (event: KeyboardEvent) => {
+          const outcome = keyOutcome(event, open, registry)
+          if (outcome === undefined) return
+          if (outcome.prevent) event.preventDefault()
+          if (outcome.stopPropagation === true) event.stopPropagation()
+          Queue.offerUnsafe(queue, outcome.message)
         }
-      }
-      return Stream.empty
-    }),
+        document.addEventListener('keydown', listener)
+        return () => document.removeEventListener('keydown', listener)
+      }),
+      cleanup => Effect.sync(cleanup),
+    ),
   )
 
 /**

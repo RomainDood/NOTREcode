@@ -1124,6 +1124,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const typed =
           message.message._tag === 'GotThreadViewMessage' &&
           (message.message.message._tag === 'UpdatedDraft' ||
+            message.message.message._tag === 'ComposerTyped' ||
             message.message.message._tag === 'Submitted' ||
             message.message.message._tag === 'SubmittedNow' ||
             message.message.message._tag === 'SubmittedQueue')

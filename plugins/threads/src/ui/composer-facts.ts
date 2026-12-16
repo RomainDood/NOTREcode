@@ -44,10 +44,9 @@ const emptyFacts: ComposerFacts = {
   busyEnter: 'queue',
 }
 
-const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
+const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.scope === right.scope &&
   left.threadId === right.threadId &&
-  left.draft === right.draft &&
   left.draftCaret === right.draftCaret &&
   left.recalling === right.recalling &&
   left.busy === right.busy &&
@@ -57,6 +56,11 @@ const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.pending === right.pending &&
   left.preparing === right.preparing &&
   left.busyEnter === right.busyEnter
+
+const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean => left.draft === right.draft && sameOtherFacts(left, right)
+
+/** Whether two facts draw the same composer when only their draft differs (a composer-originated keystroke echoes). */
+export const sameComposerFactsBesidesDraft = sameOtherFacts
 
 /** One channel per thread tab, by the layout's panel id. */
 export const composerChannels = makePanelChannels({ empty: emptyFacts, same: sameFacts })

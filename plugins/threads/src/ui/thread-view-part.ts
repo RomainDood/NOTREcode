@@ -52,7 +52,7 @@ import { FindInThread, FindKind, FindMatch } from '@notrecode/threads/find-in-th
 import { Attachments, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import type { ComposerEvents } from '@notrecode/threads/web/composer-component'
 import type { ComposerTrayEvents } from '@notrecode/threads/web/composer-tray-component'
-import { composerChannels } from '@notrecode/threads/web/composer-facts'
+import { composerChannels, sameComposerFactsBesidesDraft } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { composerFieldIn } from '@notrecode/threads/web/composer-field'
 import { DraftCaret, DraftSelection, ImageDraft } from '@notrecode/threads/web/image-draft'
@@ -227,6 +227,8 @@ export const ThreadViewModel = Schema.Struct({
   title: Schema.String,
   messages: Schema.Array(ThreadMessageSchema),
   draft: Schema.String,
+  /** The last draft this draw received from the composer field itself, not from a command or another page. */
+  composerTyped: Schema.Boolean,
   /** The draft awaiting an acknowledgement; new typing is not part of this send. */
   sending: Schema.NullOr(Schema.Struct({ draft: Schema.String, files: Schema.Array(Pending) })),
   /**
@@ -460,6 +462,8 @@ const Profile = Schema.Struct({ participant: Schema.String, ...AuthorProfile.fie
 
 export const ThreadViewMessage = UiSchema.TaggedEnum({
   UpdatedDraft: { value: Schema.String },
+  /** A keystroke from the composer field: the field already holds it, so the facts do not echo it back. */
+  ComposerTyped: { value: Schema.String },
   /** A queued message taken back to edit: its words and its files return to the composer (`ImageDraft.restore`). */
   RestoredQueued: { text: Schema.String, files: Schema.Array(Pending) },
   /** The composer's Answering chip moved (`composerAnswers`): the send seat answers `as`, or sends when `''`. */
@@ -2211,9 +2215,20 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       only({
         ...model,
         draft: message.value,
+        composerTyped: false,
         draftCaret: null,
         pending: ImageDraft.retain({ pending: model.pending, draft: message.value }),
         // Another page's send clears the shared field too: only a new draft ends the "sent by" line.
+        sentBy: message.value === '' ? model.sentBy : null,
+        guard: message.value.trim() === '' ? null : model.guard,
+      }),
+    ComposerTyped: (message): ThreadViewStep =>
+      only({
+        ...model,
+        draft: message.value,
+        composerTyped: true,
+        draftCaret: null,
+        pending: ImageDraft.retain({ pending: model.pending, draft: message.value }),
         sentBy: message.value === '' ? model.sentBy : null,
         guard: message.value.trim() === '' ? null : model.guard,
       }),
@@ -2724,7 +2739,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
 
 /** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
-  const next = update(model, message)
+  const updated = update(model, message)
+  // Only a composer keystroke's draw is skipped back to the composer; every other update draws facts again.
+  const next =
+    message._tag !== 'ComposerTyped' && updated.model.composerTyped
+      ? { ...updated, model: { ...updated.model, composerTyped: false } }
+      : updated
   return next.model.error === model.error || message._tag === 'Failed' || message._tag === 'SendFailed'
     ? next
     : { ...next, model: { ...next.model, errorTag: '' } }
@@ -3107,6 +3127,7 @@ const emptyModel: ThreadViewModel = {
   title: '',
   messages: [],
   draft: '',
+  composerTyped: false,
   sending: null,
   queuing: [],
   ownSend: null,
@@ -3522,7 +3543,7 @@ const imageMenuView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVi
 
 const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
   return Match.valueTags(event, {
-    Typed: (event): ThreadViewMessage => ThreadViewMessage.UpdatedDraft({ value: event.value }),
+    Typed: (event): ThreadViewMessage => ThreadViewMessage.ComposerTyped({ value: event.value }),
     Recalled: (event): ThreadViewMessage => ThreadViewMessage.Recalled({ step: event.step }),
     OpenedImage: (event): ThreadViewMessage => ThreadViewMessage.OpenedImageRef({ imageRef: event.imageRef }),
     Submitted: (): ThreadViewMessage => ThreadViewMessage.Submitted({}),
@@ -3631,7 +3652,8 @@ const composerHost = css.class({ minHeight: '44px' })
 
 /** The card's field: the thread view's facts are published here, where this draw knows them. */
 const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
-  composerChannels.of(inputs.panel).publish({
+  const channel = composerChannels.of(inputs.panel)
+  const facts = {
     scope: scopedId('').replace(/^--/u, ''),
     threadId: model.threadId,
     draft: model.draft,
@@ -3644,7 +3666,10 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     pending: model.pending,
     preparing: model.preparing,
     busyEnter: model.busyEnter,
-  })
+  }
+  // The field already holds the keystroke it reported: republishing the same draft would render the composer a
+  // second time for every key. A command's draft, a send's empty draft or any other fact still goes through.
+  if (!(model.composerTyped && sameComposerFactsBesidesDraft(channel.current(), facts))) channel.publish(facts)
   // DSH keeps a thread's unsent draft and files across a switch and a reload: this browser holds them (`draft-store.ts`).
   Drafts.keep(model.threadId, model.draft, model.pending)
   return h.div

@@ -136,6 +136,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   },
   { name: 'timeline.part:<kind>', params: ['threadId', 'messageId', 'at', 'data'], what: "A message's Extension part of that kind, in place of its text." },
   {
+    name: 'context.card:<card>',
+    params: ['threadId', 'card'],
+    what: "The body of one context card (`<plugin>.<id>`), drawn in place of its facts and rows; `card` is the card's id.",
+  },
+  {
     name: 'timeline.message.meta',
     params: ['threadId', 'messageId', 'at', 'excerpt'],
     what: "Beside a message's Copy; an item marked `data-meta-pinned` keeps the row's actions visible without hover.",

@@ -116,9 +116,9 @@ export const resultsNoticeItem = {
 } satisfies UiContribution
 
 /**
- * The context column's Subagents card (owner 2026-12-13, t3code's and Claude's right-side cards): the thread's running
- * subagents and its running turn's settled ones, each with its model, account and live time; a press opens it in its own
- * tab, or focuses the one already open. After where the thread runs and its changes, before its review and work.
+ * The context column's Subagents card (owner 2026-12-13, t3code's and Claude's right-side cards): the thread's working
+ * subagents and its recent settled ones, counted by state (running and finished); a press opens one in its own tab, or
+ * focuses the one already open. After where the thread runs and its changes, before its review and work.
  */
 export const subagentsCard = {
   _tag: 'ContextCard',
@@ -129,7 +129,7 @@ export const subagentsCard = {
   rank: 250,
   query: { operation: 'delegation.threadSubagents', input: { threadId: '{threadId}' } },
   has: { field: 'rows' },
-  summary: ['{runningText} · {count|plural:subagent|subagents}', '{count|plural:subagent|subagents}'],
+  summary: ['{runningText} · {finishedText}', '{runningText}', '{finishedText}', '{count|plural:subagent|subagents}'],
   rows: {
     list: 'rows',
     label: ['{name}'],
@@ -151,6 +151,20 @@ export const subagentsCard = {
       input: { kind: '{openKind}', params: { threadId: '{openThreadId}' } },
     },
   },
+} satisfies UiContribution
+
+/**
+ * The Subagents card's body in the context column (`context.card:<card>`, owner 2026-12-16): the same expandable rows
+ * the composer's expanded list draws (`subagent-list.ts`), active ones with their live step and elapsed time, in place
+ * of the card's generic rows.
+ */
+export const subagentsCardBody = {
+  _tag: 'SlotItem',
+  plugin: 'delegation',
+  slot: 'context.card:delegation.subagents',
+  id: 'delegation.subagents.body',
+  title: 'Subagents',
+  source: { _tag: 'Island', module: '@notrecode/delegation/ui/subagents-card' },
 } satisfies UiContribution
 
 /**

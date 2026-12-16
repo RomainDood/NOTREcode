@@ -54,6 +54,7 @@ export const pluginIslands = {
   '@notrecode/delegation/ui/results-notice': () => import('@notrecode/delegation/ui/results-notice'),
   '@notrecode/delegation/ui/row-subagents': () => import('@notrecode/delegation/ui/row-subagents'),
   '@notrecode/delegation/ui/subagent-rows': () => import('@notrecode/delegation/ui/subagent-rows'),
+  '@notrecode/delegation/ui/subagents-card': () => import('@notrecode/delegation/ui/subagents-card'),
   '@notrecode/delegation/ui/turn-subagents': () => import('@notrecode/delegation/ui/turn-subagents'),
   '@notrecode/diagrams/ui/mermaid': () => import('@notrecode/diagrams/ui/mermaid'),
   '@notrecode/disk/ui/panel': () => import('@notrecode/disk/ui/panel'),

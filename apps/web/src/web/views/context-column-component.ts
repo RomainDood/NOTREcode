@@ -21,6 +21,7 @@ import { KernelClient } from '../kernel-client.ts'
 import { isNotExposed } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Ui } from '@notrecode/web-plugin/parts'
+import { slotItems } from '@notrecode/web-plugin/slot-items'
 
 /**
  * The thread's context column (owner round 39): t3code's and Claude's right-side cards beside the conversation. Every card
@@ -927,6 +928,7 @@ const cardView = (
   h: H,
   card: Cards[number],
   options: {
+    readonly threadId: string
     readonly folded: boolean
     readonly now: number
     readonly id: string
@@ -1156,17 +1158,45 @@ const actionView = (
 const bodyView = (
   h: H,
   card: Cards[number],
-  options: { readonly id: string; readonly now: number; readonly placing: string; readonly copied: string; readonly phone: boolean; readonly pinned: string },
+  options: {
+    readonly threadId: string
+    readonly id: string
+    readonly now: number
+    readonly placing: string
+    readonly copied: string
+    readonly phone: boolean
+    readonly pinned: string
+  },
 ) => {
   const shown = card.rows.slice(0, rowsShown)
+  // A card whose body a plugin contributes (`context.card:<card>`) draws that body in place of its facts and rows.
+  const contributed = slotItems(h, {
+    slot: `context.card:${card.id}`,
+    params: { threadId: options.threadId, card: card.id },
+    key: `context-card:${card.id}`,
+    onEmit: event => {
+      if (event._tag === 'OpenPanel') return ContextColumnMessage.PressedRow({ command: 'page.panel.open', input: { kind: event.kind, params: event.params } })
+      if (event._tag === 'RunCommand') return ContextColumnMessage.PressedRow({ command: event.command, input: event.input })
+      return undefined
+    },
+  })
   return h.div
     .class(styles.body)
     .attr('data-part', 'context-card-body')
     .children(
-      ...card.facts.map(fact => factView(h, fact, options.copied)),
-      card.facts.length > 0 && shown.length > 0 && h.div.class(styles.rule).attr('aria-hidden', 'true'),
-      shown.length !== 0 && h.ul.class(styles.rows).children(...shown.map(row => rowView(h, row, options.now))),
-      card.rows.length > rowsShown && h.span.class(styles.more).children(`${card.rows.length - rowsShown} more`),
+      ...(contributed.length > 0
+        ? [
+            h.div
+              .key('contributed')
+              .attr('data-part', 'context-card-contributed')
+              .children(...contributed),
+          ]
+        : [
+            ...card.facts.map(fact => factView(h, fact, options.copied)),
+            card.facts.length > 0 && shown.length > 0 && h.div.class(styles.rule).attr('aria-hidden', 'true'),
+            shown.length !== 0 && h.ul.class(styles.rows).children(...shown.map(row => rowView(h, row, options.now))),
+            card.rows.length > rowsShown && h.span.class(styles.more).children(`${card.rows.length - rowsShown} more`),
+          ]),
       // A card whose actions the phone sheet pins in its footer does not draw them a second time.
       !(card.actions.length === 0 || options.pinned === card.id) &&
         h.div
@@ -1231,6 +1261,7 @@ const cardsView = (
   h: H,
   model: ContextColumnModel,
   options: {
+    readonly threadId: string
     readonly id: string
     readonly folded: ReadonlyArray<string>
     readonly phone: boolean
@@ -1242,6 +1273,7 @@ const cardsView = (
   const cards = ordered(model, options.answering)
   return cards.map(card =>
     cardView(h, card, {
+      threadId: options.threadId,
       folded: options.folded.includes(card.id),
       now: model.now,
       id: options.id,
@@ -1290,7 +1322,12 @@ const emptyView = (h: H) => h.p.class(Ui.stateText).attr('data-part', 'context-e
  * needs you or failed, its title and summary as its name. Resting on it floats the card itself beside the strip, over the
  * conversation and never moving it; pressing pins the column open on that card.
  */
-const stripIconView = (h: H, model: ContextColumnModel, card: Cards[number], options: { readonly id: string; readonly phone: boolean }) => {
+const stripIconView = (
+  h: H,
+  model: ContextColumnModel,
+  card: Cards[number],
+  options: { readonly threadId: string; readonly id: string; readonly phone: boolean },
+) => {
   const icon = iconOf(card.icon) ?? iconMasks.sidebar
   const failed = card.rows.some(row => markTone(row.state) === 'failed')
   const flag = card.needs !== null ? 'needs' : failed ? 'failed' : undefined
@@ -1325,6 +1362,7 @@ const stripIconView = (h: H, model: ContextColumnModel, card: Cards[number], opt
           .attr('aria-label', card.title)
           .children(
             cardView(h, card, {
+              threadId: options.threadId,
               folded: false,
               now: model.now,
               id: options.id,
@@ -1365,7 +1403,7 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
           .children(h.span.class(classes(styles.icon, iconMasks.sidebar)).attr('aria-hidden', 'true')),
         needing !== 0 && h.span.class(styles.badge).attr('data-part', 'context-badge').children(String(needing)),
         model.loaded && cards.length > 0 && h.span.class(styles.stripRule).attr('aria-hidden', 'true'),
-        ...(model.loaded ? cards.map(card => stripIconView(h, model, card, { id, phone: props.phone })) : []),
+        ...(model.loaded ? cards.map(card => stripIconView(h, model, card, { threadId: props.threadId, id, phone: props.phone })) : []),
       )
   return h.aside
     .attr('data-part', 'context-column')
@@ -1411,7 +1449,7 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
       ...(model.loaded
         ? cards.length === 0
           ? [emptyView(h)]
-          : cardsView(h, model, { id, folded: foldedOf(model, props), phone: props.phone, answering: props.answering })
+          : cardsView(h, model, { threadId: props.threadId, id, folded: foldedOf(model, props), phone: props.phone, answering: props.answering })
         : [model.failure === '' ? loadingView(h) : failedView(h, model.failure)]),
     )
 }
@@ -1497,6 +1535,7 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
                 .attr('data-part', 'context-sheet-cards')
                 .children(
                   ...cardsView(h, model, {
+                    threadId: props.threadId,
                     id: `context-sheet-${props.panel}`,
                     folded: foldedOf(model, props),
                     phone: props.phone,

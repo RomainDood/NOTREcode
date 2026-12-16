@@ -7,6 +7,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import { Effect } from 'effect'
+import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import {
   ContextColumnEvents,
   ContextColumnMessage,
@@ -189,6 +190,24 @@ describe('the context column', () => {
         .toHaveText('1 running')
       // A card whose facts say it all keeps its open header to its title.
       scene.expect(Locator.inside(Locator.attr('data-context-card', 'host-open.where'), Locator.attr('data-part', 'context-card-summary'))).toBeAbsent()
+    }),
+  )
+
+  it.effect('draws a card body a plugin contributes (context.card:<card>) in place of its facts and rows', () =>
+    Effect.gen(function* () {
+      const before = slotSource()
+      pageSlots.provide({
+        ordered: (slot, params) =>
+          slot === 'context.card:delegation.subagents' && params.card === 'delegation.subagents' ? [{ id: 'delegation.subagents.body' }] : [],
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const scene = yield* loaded([subagents])
+      scene.expect(Locator.attr('data-part', 'context-card-contributed')).toExist()
+      scene.expect(Locator.attr('data-slot-item', 'delegation.subagents.body')).toExist()
+      scene.expect(Locator.inside(Locator.attr('data-context-card', 'delegation.subagents'), Locator.attr('data-part', 'context-row'))).toBeAbsent()
     }),
   )
 

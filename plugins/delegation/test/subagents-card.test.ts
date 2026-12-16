@@ -64,11 +64,13 @@ describe("the context column's Subagents card", () => {
         ],
         count: 2,
         running: 1,
+        finished: 1,
         runningText: '1 running',
+        finishedText: '1 finished',
       }
       const card = ContextCards.view({ now: 0, card: subagentsCard, answer, threadId: 'parent' })
       assert.isNotNull(card)
-      assert.strictEqual(card?.summary, '1 running · 2 subagents')
+      assert.strictEqual(card?.summary, '1 running · 1 finished')
       const [cli, delegated] = card?.rows ?? []
       assert.strictEqual(cli?.label, 'Split agent turns')
       assert.strictEqual(cli?.detail, 'claude-opus-5-5 · Claude Alex · Run pnpm typecheck')
@@ -81,11 +83,25 @@ describe("the context column's Subagents card", () => {
     }),
   )
 
-  it.effect('says nothing of running when none runs, and is hidden for a thread without subagents', () =>
+  it.effect('says the finished count once nothing runs, and is hidden for a thread without subagents', () =>
     Effect.sync(() => {
-      const settled = { rows: [row({ state: 'finished', mark: 'passed', since: null })], count: 1, running: 0, runningText: '' }
-      assert.strictEqual(ContextCards.view({ now: 0, card: subagentsCard, answer: settled, threadId: 'parent' })?.summary, '1 subagent')
-      assert.isNull(ContextCards.view({ now: 0, card: subagentsCard, answer: { rows: [], count: 0, running: 0, runningText: '' }, threadId: 'parent' }))
+      const settled = {
+        rows: [row({ state: 'finished', mark: 'passed', since: null })],
+        count: 1,
+        running: 0,
+        finished: 1,
+        runningText: '',
+        finishedText: '1 finished',
+      }
+      assert.strictEqual(ContextCards.view({ now: 0, card: subagentsCard, answer: settled, threadId: 'parent' })?.summary, '1 finished')
+      assert.isNull(
+        ContextCards.view({
+          now: 0,
+          card: subagentsCard,
+          answer: { rows: [], count: 0, running: 0, finished: 0, runningText: '', finishedText: '' },
+          threadId: 'parent',
+        }),
+      )
     }),
   )
 })

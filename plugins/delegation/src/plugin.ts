@@ -48,6 +48,7 @@ import {
   rowSubagentsItem,
   subagentRowsItem,
   subagentsCard,
+  subagentsCardBody,
   backgroundJobsCard,
   subagentsPanel,
   subagentWorkingItem,
@@ -181,7 +182,16 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
  * subagent rows of the composer stack, the notices of its reports in the timeline).
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
-  const items = [subagentRowsItem, subagentWorkingItem, resultsNoticeItem, turnSubagentsItem, turnSubagentsLiveItem, rowSubagentsItem, ...callSubagentItems]
+  const items = [
+    subagentRowsItem,
+    subagentWorkingItem,
+    resultsNoticeItem,
+    turnSubagentsItem,
+    turnSubagentsLiveItem,
+    rowSubagentsItem,
+    subagentsCardBody,
+    ...callSubagentItems,
+  ]
   if (input.slot === undefined) return [...input.entries, subagentsPanel, subagentsCard, backgroundJobsCard, ...items]
   return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }

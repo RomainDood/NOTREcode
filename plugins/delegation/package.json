@@ -14,6 +14,7 @@
     "./ui/row-subagents": "./src/ui/row-subagents.ts",
     "./ui/results-notice": "./src/ui/results-notice.ts",
     "./ui/turn-subagents": "./src/ui/turn-subagents.ts",
+    "./ui/subagents-card": "./src/ui/subagents-card.ts",
     "./ui/call-subagent": "./src/ui/call-subagent.ts",
     "./tui/subagents": "./src/tui/subagents.ts"
   },

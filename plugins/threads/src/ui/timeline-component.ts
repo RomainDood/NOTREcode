@@ -1059,7 +1059,7 @@ const styles = {
   }),
   callText: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs' }),
   callKind: css.class({ flex: 'none', color: 'fg', fontSize: 'sm' }),
-  callFailed: css.class({ flex: 'none', color: 'danger-ink', fontSize: 'xs', fontWeight: 'medium' }),
+  callFailed: css.class({ flex: 'none', minWidth: 0, maxWidth: '55%', color: 'danger-ink', fontSize: 'xs', fontWeight: 'medium' }),
   thoughtBody: css.class({
     margin: 0,
     marginLeft: 0.5,
@@ -1636,6 +1636,8 @@ export const Timeline = TimelineDef.make({
       // One home per fact (owner round 44): while a call waits, the approval card under it names it ("Write lee-1.txt"),
       // so the row keeps its one-line state and names the call only to a screen reader.
       const waiting = row.status === 'approval'
+      // A failed call says why in one line: the command is the summary, the error follows it without a press.
+      const failedLine = row.status === 'failed' ? TimelineRead.shortError(row.result?.output) : ''
       const head = h.button
         .attr('type', 'button')
         .class(styles.toolHead)
@@ -1667,6 +1669,15 @@ export const Timeline = TimelineDef.make({
                     : [h.span.class(styles.processSep).attr('aria-hidden', 'true'), h.span.class(classes(styles.toolArgs, truncate)).children(summary)]),
                   ...(resultLine === '' ? [] : [h.span.class(classes(styles.toolResult, truncate)).attr('data-part', 'tool-result').children(resultLine)]),
                 ]),
+          ...(failedLine === ''
+            ? []
+            : [
+                h.span
+                  .class(classes(styles.toolResult, styles.toolError, truncate))
+                  .attr('data-part', 'tool-error')
+                  .attr('data-tip', failedLine)
+                  .children(failedLine),
+              ]),
         )
       // Plugin details beside the row's head (`timeline.tool.meta`, or the tool's own), outside its button.
       const meta = slotItems(h, {
@@ -1774,6 +1785,7 @@ export const Timeline = TimelineDef.make({
         const label = view === undefined ? Format.toolLabel(call.tool) : view.label
         const titled = view?.title === 'summary' && summary !== ''
         const metaSlot = TimelineTools.metaSlot(call.tool)
+        const failedError = call.status === 'failed' ? TimelineRead.shortError(call.result?.output) : ''
         const meta = slotItems(h, {
           slot: metaSlot,
           params: { threadId: facts.threadId, callId: call.callId, tool: call.tool, at: String(call.at), status: call.status, place: 'line' },
@@ -1805,7 +1817,15 @@ export const Timeline = TimelineDef.make({
                           h.span.class(classes(styles.callText, truncate)).attr('data-part', 'call-text').children(summary),
                         ]),
                   ]),
-              ...(call.status === 'failed' && view?.outcome !== 'meta' ? [h.span.class(styles.callFailed).children('Failed')] : []),
+              ...(call.status === 'failed' && view?.outcome !== 'meta'
+                ? [
+                    h.span
+                      .class(classes(styles.callFailed, truncate))
+                      .attr('data-part', 'call-failed')
+                      .attr('data-tip', failedError === '' ? 'Failed' : failedError)
+                      .children(failedError === '' ? 'Failed' : `Failed · ${failedError}`),
+                  ]
+                : []),
               ...(meta.length === 0
                 ? []
                 : [

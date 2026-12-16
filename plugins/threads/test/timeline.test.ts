@@ -558,6 +558,20 @@ describe('timeline model changes', () => {
     assert.deepStrictEqual(visible(), ['User', findings, 2, report, 'Flicker assigned.', 'One more thing.', 'TurnEnd'])
   })
 
+  // Owner 2026-12-16: a failed call's line named nothing a person could act on; it names the failing command and the
+  // short error inline.
+  it('reads a failed call’s short error: a message, a nested error, stderr’s first line, stdout, else its exit code', () => {
+    assert.strictEqual(TimelineRead.shortError('boom\nmore'), 'boom')
+    assert.strictEqual(TimelineRead.shortError({ message: 'Exit code 1', stderr: 'noise' }), 'Exit code 1')
+    assert.strictEqual(TimelineRead.shortError({ _tag: 'OperationFailed', error: { message: 'fs.read failed' } }), 'fs.read failed')
+    assert.strictEqual(TimelineRead.shortError({ stderr: '\n  Error: nope\n' }), 'Error: nope')
+    assert.strictEqual(TimelineRead.shortError({ stdout: 'first line\nsecond' }), 'first line')
+    assert.strictEqual(TimelineRead.shortError({ exitCode: 2 }), 'exit 2')
+    assert.strictEqual(TimelineRead.shortError({}), '')
+    assert.strictEqual(TimelineRead.shortError(undefined), '')
+    assert.isAtMost(TimelineRead.shortError('x'.repeat(300)).length, 120)
+  })
+
   it('folds a finished turn’s tools under one "Worked for" row, failed calls counted, and opens on request', () => {
     // A step's call and its result carry the same step stamp: that pair is one row.
     const call = (seq: number, callId: string, step: number) =>

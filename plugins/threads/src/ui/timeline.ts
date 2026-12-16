@@ -794,6 +794,54 @@ export const windowItems = (options: { readonly items: ReadonlyArray<Item>; read
   return { items: options.items.slice(start), earlier: hidden }
 }
 
+/** The first line that carries words, whitespace folded: what a failed call's error reads as inline. */
+const firstNonEmptyLine = (text: string): string =>
+  text
+    .split('\n')
+    .map(line => line.replaceAll(/\s+/gu, ' ').trim())
+    .find(line => line !== '') ?? ''
+
+/**
+ * A failed tool answer's short error in one line: the message a structured error carries, its nested error, a
+ * command's first stderr line, else its stdout, else its non-zero exit code. Never a stack or a whole output.
+ */
+const errorLineOf = (output: Json | undefined, depth = 0): string => {
+  if (depth > 4 || output === undefined || output === null) return ''
+  if (typeof output === 'string') return firstNonEmptyLine(output)
+  if (typeof output === 'number' || typeof output === 'boolean') return ''
+  if (Array.isArray(output)) {
+    for (const entry of output) {
+      const found = errorLineOf(entry, depth + 1)
+      if (found !== '') return found
+    }
+    return ''
+  }
+  const pick = (key: string): Json | undefined => Object.getOwnPropertyDescriptor(output, key)?.value as Json | undefined
+  for (const key of ['message', 'reason', 'error', 'detail', 'hint']) {
+    const found = errorLineOf(pick(key), depth + 1)
+    if (found !== '') return found
+  }
+  const stderr = pick('stderr')
+  if (typeof stderr === 'string') {
+    const line = firstNonEmptyLine(stderr)
+    if (line !== '') return line
+  }
+  for (const key of ['stdout', 'output', 'text']) {
+    const found = errorLineOf(pick(key), depth + 1)
+    if (found !== '') return found
+  }
+  const exitCode = pick('exitCode')
+  if (typeof exitCode === 'number' && exitCode !== 0) return `exit ${String(exitCode)}`
+  const tag = pick('_tag')
+  return typeof tag === 'string' ? tag : ''
+}
+
+/** A failed call's error, clipped to one short inline line. */
+const shortErrorOf = (output: Json | undefined): string => {
+  const line = errorLineOf(output)
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line
+}
+
 /**
  * The stored images a tool's result holds, `{ type: 'image', uri: 'artifact:…' }` anywhere in it (the artifacts plugin
  * keeps a tool's inline images that way: Claude Code's Read on a PNG, an MCP screenshot), in order, once each.
@@ -820,6 +868,7 @@ const toolImagesOf = (output: Json, depth = 0): ReadonlyArray<ToolImage> => {
 /** The rows of consecutive tool calls (`Calls`): how one is keyed and found again. */
 export class TimelineRead {
   static readonly toolImages = (output: Json): ReadonlyArray<ToolImage> => toolImagesOf(output)
+  static readonly shortError = (output: Json | undefined): string => shortErrorOf(output)
   static readonly unshown = unshownOf
   /** A message posted at `at` after one posted at `before` (`0`: none) opens with a date line. */
   static readonly divides = (before: number, at: number): boolean => needsDivider(before, at)

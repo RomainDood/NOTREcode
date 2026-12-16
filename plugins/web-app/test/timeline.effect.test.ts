@@ -159,6 +159,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
       // keeps only its state while it waits; the failed row keeps what it ran. The head still names the call to a reader.
       s.expect(Locator.inside(Locator.attr('data-status', 'approval'), Locator.text('rm -rf build'))).toBeAbsent()
       s.expect(Locator.inside(Locator.attr('data-status', 'failed'), Locator.text('exit 1'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-status', 'failed'), Locator.attr('data-part', 'tool-error'))).toHaveText('boom')
       s.expect(Locator.inside(Locator.attr('data-status', 'approval'), Locator.attr('data-part', 'tool-head'))).toHaveAttribute(
         'aria-label',
         /^Waiting for approval: .*rm -rf build/u,
@@ -492,6 +493,26 @@ describe('a group of tool calls (owner round 11, r11-img3)', () => {
       })
       both.expect(Locator.attr('data-part', 'calls-head')).toExist()
       both.expect(Locator.attr('data-part', 'call-line')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
+  // Owner 2026-12-16: a failed call's line named nothing a person could act on; it names the failing command and the
+  // short error inline.
+  it.effect('a failed call names the failing command and its short error inline, without opening its row', () =>
+    Effect.gen(function* () {
+      const dispose = views()
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const failed: Extract<Item, { _tag: 'Tool' }> = {
+        ...call('b', 'shell.run', { command: 'pnpm lint' }, 'failed'),
+        result: { output: { stderr: 'Error: lint failed\nat src/a.ts:3' }, isError: true },
+      }
+      const s = yield* opened('t-calls-error', {
+        scope: 'p4',
+        items: [{ _tag: 'Calls', key: 'calls:tool:r1:1:a', open: true, calls: [call('a', 'shell.run', { command: 'pnpm test' }), failed], thoughts: [] }],
+      })
+      s.expect(Locator.attr('data-call-line', 'b')).toHaveText('Runpnpm lintFailed · Error: lint failed')
+      s.expect(Locator.attr('data-call-line', 'b')).toHaveAttribute('data-status', 'failed')
+      s.expect(Locator.attr('data-part', 'tool-body')).toBeAbsent()
     }).pipe(Effect.scoped),
   )
 

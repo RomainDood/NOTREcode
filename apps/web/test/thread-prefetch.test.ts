@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { prefetchThreadSlots } from '@notrecode/threads/ui/thread-prefetch'
+import { prefetchThreadSlots } from '../../../plugins/threads/src/ui/thread-prefetch.ts'
 
 /**
  * A thread row's intent starts every slot item the thread panel and the timeline's row parts would draw for that

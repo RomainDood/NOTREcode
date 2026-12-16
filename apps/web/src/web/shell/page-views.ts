@@ -39,7 +39,7 @@ const threadViews: ThreadViews = {
   queue: (h, input) => Queue(h, input),
   context: (h, input) => ThreadContext(h, input),
   prefetch: () => {
-    void Promise.all([loadQueue(), loadThreadContext(), loadContextColumn()].map(load => load().catch(() => undefined)))
+    void Promise.allSettled([loadQueue(), loadThreadContext(), loadContextColumn()])
   },
 }
 

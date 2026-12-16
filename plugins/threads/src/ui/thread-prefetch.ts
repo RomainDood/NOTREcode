@@ -42,29 +42,36 @@ const threadSlots: ReadonlyArray<string> = [
 ]
 
 /** The panel's own lazy chunks (`Component.lazy` and `loadChunk` sites in the thread panel and view). */
-const panelChunks: ReadonlyArray<() => Promise<unknown>> = [
-  () => import('./composer-component.ts'),
-  () => import('./composer-more-component.ts'),
-  () => import('./composer-tray-component.ts'),
-  () => import('./image-gallery-component.ts'),
-  () => import('./image-menu-component.ts'),
-  () => import('./settings-fix-component.ts'),
-  () => import('./steer-guard-component.ts'),
-  () => import('./timeline-component.ts'),
-  () => import('./turn-rail-component.ts'),
-  () => import('./queue-change-run.ts'),
-  () => import('./call-reveal.ts'),
-  () => import('@notrecode/threads/seen'),
+const panelChunks: ReadonlyArray<() => Promise<void>> = [
+  () => import('./composer-component.ts').then(() => undefined),
+  () => import('./composer-more-component.ts').then(() => undefined),
+  () => import('./composer-tray-component.ts').then(() => undefined),
+  () => import('./image-gallery-component.ts').then(() => undefined),
+  () => import('./image-menu-component.ts').then(() => undefined),
+  () => import('./settings-fix-component.ts').then(() => undefined),
+  () => import('./steer-guard-component.ts').then(() => undefined),
+  () => import('./timeline-component.ts').then(() => undefined),
+  () => import('./turn-rail-component.ts').then(() => undefined),
+  () => import('./queue-change-run.ts').then(() => undefined),
+  () => import('./call-reveal.ts').then(() => undefined),
+  () => import('@notrecode/threads/seen').then(() => undefined),
 ]
 
 /** Every slot item a thread panel would draw for `threadId`, started through the registry's own loaders. */
-export const prefetchThreadSlots = (source: PrefetchSource, threadId: string): ReadonlyArray<Promise<unknown>> => {
+export const prefetchThreadSlots = (source: PrefetchSource, threadId: string): ReadonlyArray<Promise<void>> => {
   const params = { threadId }
-  return threadSlots.flatMap(slot => source.ordered(slot, params).map(item => Promise.resolve(source.load(slot, item.id)).catch(() => undefined)))
+  return threadSlots.flatMap(slot =>
+    source.ordered(slot, params).map(item =>
+      Promise.resolve(source.load(slot, item.id)).then(
+        () => undefined,
+        () => undefined,
+      ),
+    ),
+  )
 }
 
 let warmedVersion = -1
-let warming: Promise<unknown> | undefined
+let warming: Promise<void> | undefined
 
 /** Starts the thread panel's chunks and slot items once per registry version; later hovers do nothing. */
 export const prefetchThreadPanel = (threadId: string, source: PrefetchSource = pageSlots): void => {
@@ -72,9 +79,6 @@ export const prefetchThreadPanel = (threadId: string, source: PrefetchSource = p
   if (warming !== undefined && warmedVersion === version) return
   warmedVersion = version
   pageThreadViews.of().prefetch?.()
-  const loads = [
-    ...panelChunks.map(load => load().catch(() => undefined)),
-    ...prefetchThreadSlots(source, threadId),
-  ]
+  const loads = [...panelChunks.map(load => load().catch(() => undefined)), ...prefetchThreadSlots(source, threadId)]
   warming = Promise.allSettled(loads).then(() => undefined)
 }

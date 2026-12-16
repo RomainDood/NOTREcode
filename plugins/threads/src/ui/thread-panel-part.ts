@@ -1728,6 +1728,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                           ),
                         ),
                       h.div
+                        .key('timeline-column')
                         .class(styles.timelineColumn)
                         .style(columnStyle(model))
                         .children(

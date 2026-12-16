@@ -874,35 +874,26 @@ export const SelectRenameTitle = Mount.make('ThreadRenameSelectAll', { args: {} 
 )
 /** Starts the thread panel's chunks after the pointer or focus rests on a row, so the first open comes from cache. */
 const RowPrefetch = Mount.make('ThreadRowPrefetch', { args: { threadId: Schema.String } }, (node: Element, { threadId }) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      let timer: ReturnType<typeof globalThis.setTimeout> | undefined
-      const run = () => {
-        timer = undefined
-        prefetchThreadPanel(threadId)
-      }
-      const schedule = () => {
-        if (timer === undefined) timer = globalThis.setTimeout(run, 80)
-      }
-      const cancel = () => {
-        if (timer === undefined) return
-        globalThis.clearTimeout(timer)
-        timer = undefined
-      }
-      node.addEventListener('pointerenter', schedule)
-      node.addEventListener('focus', schedule)
-      node.addEventListener('pointerleave', cancel)
-      node.addEventListener('blur', cancel)
-      return () => {
-        cancel()
-        node.removeEventListener('pointerenter', schedule)
-        node.removeEventListener('focus', schedule)
-        node.removeEventListener('pointerleave', cancel)
-        node.removeEventListener('blur', cancel)
-      }
-    }),
-    cleanup => Effect.sync(cleanup),
-  ).pipe(Effect.andThen(Effect.never)),
+  Effect.sync(() => {
+    let timer: ReturnType<typeof globalThis.setTimeout> | undefined
+    const run = () => {
+      timer = undefined
+      if (node.isConnected) prefetchThreadPanel(threadId)
+    }
+    const schedule = () => {
+      if (timer === undefined) timer = globalThis.setTimeout(run, 80)
+    }
+    const cancel = () => {
+      if (timer === undefined) return
+      globalThis.clearTimeout(timer)
+      timer = undefined
+    }
+    node.addEventListener('pointerenter', schedule)
+    node.addEventListener('focus', schedule)
+    node.addEventListener('pointerleave', cancel)
+    node.addEventListener('blur', cancel)
+    return Component.noop
+  }),
 )
 const selectAllMount = SelectRenameTitle({}).pipe(Mount.map(() => Component.noop))
 

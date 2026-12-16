@@ -2741,10 +2741,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
   const updated = update(model, message)
   // Only a composer keystroke's draw is skipped back to the composer; every other update draws facts again.
-  const next =
-    message._tag !== 'ComposerTyped' && updated.model.composerTyped
-      ? { ...updated, model: { ...updated.model, composerTyped: false } }
-      : updated
+  const next = message._tag !== 'ComposerTyped' && updated.model.composerTyped ? { ...updated, model: { ...updated.model, composerTyped: false } } : updated
   return next.model.error === model.error || message._tag === 'Failed' || message._tag === 'SendFailed'
     ? next
     : { ...next, model: { ...next.model, errorTag: '' } }

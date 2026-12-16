@@ -25,7 +25,6 @@
     "./ui/holds": "./src/ui/holds.ts",
     "./header-measures": "./src/ui/header-measures.ts",
     "./ui/thread-list": "./src/ui/thread-list.ts",
-    "./ui/thread-prefetch": "./src/ui/thread-prefetch.ts",
     "./thread-row": "./src/ui/thread-list-helpers.ts",
     "./ui/thread-list-landing": "./src/ui/thread-list-landing.ts",
     "./timeline": "./src/ui/timeline.ts",

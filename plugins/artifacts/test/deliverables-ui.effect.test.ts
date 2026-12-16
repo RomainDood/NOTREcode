@@ -381,6 +381,7 @@ describe('Deliverables on Effect UI', () => {
         .toExist()
         .click(Locator.inside(Locator.attr('data-deliverables-preview-error'), HtmlLocator.role('button', { name: 'Retry' })))
         .expectExact(LoadPreview.make({ id: other.id }))
+        .resolve(LoadPreview, DeliverablesMessage.LoadedPreview({ preview: preview(other, 'text', 'back') }))
       // A deep link whose artifact cannot be read says so inside the lightbox and offers Retry.
       const missing = yield* HtmlScene.make(DeliverablesNoDeps, {})
       missing

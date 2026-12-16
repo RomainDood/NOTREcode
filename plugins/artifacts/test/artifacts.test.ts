@@ -58,6 +58,55 @@ describe('artifacts store', () => {
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('lists by kind, thread and query, and pages the filtered rows', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const shot = yield* kernel.invoke(artifactsPut, { base64: pngBase64, name: 'shot.png', thread: 'thread-a' })
+      const note = yield* kernel.invoke(artifactsPut, { text: '# Notes', name: 'notes.md', mediaType: 'text/markdown', thread: 'thread-a' })
+      const page = yield* kernel.invoke(artifactsPut, { text: '<h1>Plan</h1>', name: 'plan.html', mediaType: 'text/html', thread: 'thread-b' })
+      const log = yield* kernel.invoke(artifactsPut, { text: 'trace', name: 'trace.log', thread: 'thread-b' })
+      const ids = (input: { readonly thread?: string; readonly kind?: 'image' | 'markdown' | 'page' | 'file'; readonly query?: string }) =>
+        Effect.map(kernel.invoke(artifactsList, input), listed => listed.artifacts.map(artifact => artifact.id).toSorted())
+      assert.deepStrictEqual(yield* ids({ kind: 'image' }), [shot.id])
+      assert.deepStrictEqual(yield* ids({ kind: 'markdown' }), [note.id])
+      assert.deepStrictEqual(yield* ids({ kind: 'page' }), [page.id])
+      assert.deepStrictEqual(yield* ids({ kind: 'file' }), [log.id])
+      assert.deepStrictEqual(yield* ids({ thread: 'thread-b' }), [page.id, log.id].toSorted())
+      assert.deepStrictEqual(yield* ids({ query: 'notes' }), [note.id])
+      assert.deepStrictEqual(yield* ids({ query: 'HTML' }), [page.id])
+      assert.deepStrictEqual(yield* ids({ thread: 'thread-b', query: 'trace' }), [log.id])
+      // A cursor pages the filtered rows, never the unfiltered ones.
+      const first = yield* kernel.invoke(artifactsList, { thread: 'thread-b', limit: 1 })
+      assert.strictEqual(first.artifacts.length, 1)
+      assert.isNotNull(first.next)
+      const second = yield* kernel.invoke(artifactsList, { thread: 'thread-b', limit: 1, cursor: first.next ?? '' })
+      assert.deepStrictEqual([first.artifacts[0]?.id, second.artifacts[0]?.id].toSorted(), [page.id, log.id].toSorted())
+      assert.isNull(second.next)
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a thread list holds a file its message carries even when the catalog row kept no thread', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the header' })
+      const page = yield* kernel.invoke(artifactsPut, { text: '<h1>Plan</h1>', mediaType: 'text/html', name: 'plan.html' })
+      yield* kernel.invoke(messagesSend, {
+        thread: thread.id,
+        parts: [
+          { _tag: 'ToolCall', callId: 'c1', tool: 'artifacts.put', input: { text: '<h1>Plan</h1>' } },
+          { _tag: 'ToolResult', callId: 'c1', output: page, isError: false },
+        ],
+      })
+      const listed = yield* kernel.invoke(artifactsList, { thread: thread.id })
+      assert.deepStrictEqual(
+        listed.artifacts.map(artifact => artifact.id),
+        [page.id],
+      )
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('a thumbnail is a small WebP of a large image, the stored bytes of a small one, and the stored bytes with a reason for a non-image', () =>
     Effect.gen(function* () {
       const dir = yield* scratch

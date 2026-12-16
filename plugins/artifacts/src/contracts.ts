@@ -178,9 +178,14 @@ export const artifactsList = defineOperation({
   id: 'artifacts.list',
   kind: 'query',
   exposure: ['default'],
-  description: "One page of stored artifacts, newest first; `thread` narrows to one thread. `cursor` is the previous page's `next`.",
+  description:
+    "One page of stored artifacts, newest first; `thread` narrows to one thread, `kind` to images, Markdown notes, HTML pages or other files, and `query` to names or media types containing the text. `cursor` is the previous page's `next`.",
   input: Schema.Struct({
     thread: Schema.optionalKey(Schema.String),
+    kind: Schema.optionalKey(Schema.Literals(['image', 'markdown', 'page', 'file'])).annotate({
+      description: 'Keep only files of this kind: image, markdown, page (HTML) or file (everything else).',
+    }),
+    query: Schema.optionalKey(Schema.String).annotate({ description: 'Keep only files whose name or media type contains this text, case-insensitive.' }),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
     cursor: Schema.optionalKey(Schema.String),
   }),

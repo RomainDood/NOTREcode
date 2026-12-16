@@ -119,14 +119,37 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
 
   page: (options: {
     readonly thread: string | undefined
+    readonly threadIds?: ReadonlyArray<string> | undefined
+    readonly kind: 'image' | 'markdown' | 'page' | 'file' | undefined
+    readonly query: string | undefined
     readonly limit: number
     readonly after: { readonly createdAt: number; readonly id: string } | undefined
   }) => {
     const conditions: Array<string> = []
     const params: Array<string | number> = []
     if (options.thread !== undefined) {
-      conditions.push('thread = ?')
-      params.push(options.thread)
+      const linked = options.threadIds ?? []
+      if (linked.length === 0) {
+        conditions.push('thread = ?')
+        params.push(options.thread)
+      } else {
+        conditions.push(`(thread = ? OR id IN (${linked.map(() => '?').join(', ')}))`)
+        params.push(options.thread, ...linked)
+      }
+    }
+    const name = "LOWER(COALESCE(name, ''))"
+    const mediaType = 'LOWER(media_type)'
+    const image = `${mediaType} IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp')`
+    const markdown = `(${mediaType} LIKE 'text/markdown%' OR ${mediaType} LIKE 'text/x-markdown%' OR ${name} LIKE '%.md' OR ${name} LIKE '%.markdown')`
+    const page = `(${mediaType} LIKE 'text/html%' OR ${name} LIKE '%.html' OR ${name} LIKE '%.htm')`
+    if (options.kind === 'image') conditions.push(image)
+    if (options.kind === 'markdown') conditions.push(markdown)
+    if (options.kind === 'page') conditions.push(page)
+    if (options.kind === 'file') conditions.push(`NOT (${image} OR ${markdown} OR ${page})`)
+    const query = options.query?.trim().toLowerCase() ?? ''
+    if (query !== '') {
+      conditions.push(`(INSTR(${name}, ?) > 0 OR INSTR(${mediaType}, ?) > 0)`)
+      params.push(query, query)
     }
     if (options.after !== undefined) {
       conditions.push('(created_at < ? OR (created_at = ? AND id < ?))')

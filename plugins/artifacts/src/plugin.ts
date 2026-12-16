@@ -733,6 +733,24 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                   : { createdAt: Number(input.cursor.slice(0, separator)), id: input.cursor.slice(separator + 1) }
               const rows = yield* entries.page({
                 thread: input.thread,
+                // A thread's list also holds the files its messages carry or name, though the catalog row kept no thread.
+                threadIds:
+                  input.thread === undefined
+                    ? []
+                    : yield* Effect.gen(function* () {
+                        const thread = yield* invoke(threadsGet, { thread: input.thread ?? '' })
+                        const drafts = yield* draftsOf(thread)
+                        return [
+                          ...new Set(
+                            drafts.flatMap(draft => {
+                              const id = artifactIdOf(draft.uri)
+                              return id === undefined ? [] : [id]
+                            }),
+                          ),
+                        ].slice(0, 500)
+                      }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])),
+                kind: input.kind,
+                query: input.query,
                 limit: limit + 1,
                 after: after !== undefined && Number.isFinite(after.createdAt) ? after : undefined,
               })

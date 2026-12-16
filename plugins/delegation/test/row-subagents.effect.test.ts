@@ -10,7 +10,8 @@ import { LoadRowSubagents, RowSubagentsMessage, RowSubagentsNoDeps } from '../sr
 
 /**
  * A working thread's subagents under its row in the thread list (owner 2026-12-11, dshfiles' list): the running ones
- * first, three shown, "N more…", "Show less · N finished"; a delegation opens its thread, a CLI subagent its parent.
+ * first, newest first, one page of three shown, "Show N more", "Show all N running" and "Show less"; a delegation opens
+ * its thread, a CLI subagent its parent.
  */
 
 const base = { finishedAt: null, result: null, detail: null, current: null, steps: [], retryBlockedBy: null, task: 'task', parent: null, depth: 0 } as const
@@ -56,20 +57,58 @@ describe('the running subagents under a thread row', () => {
     }),
   )
 
-  it.effect('shows the running ones first, three at a time, each with its model, then N more… and Show less', () =>
+  it.effect('shows the running ones first, most recent first, three at a time, then pages through the rest', () =>
     Effect.gen(function* () {
       const s = yield* loaded({ working: true, rows })
-      s.expect(row('apples')).toExist()
-      s.expect(row('cli-map')).toExist()
       s.expect(row('pears')).toExist()
+      s.expect(row('cli-map')).toExist()
+      s.expect(row('apples')).toExist()
+      s.expect(row('crashed')).toBeAbsent()
       s.expect(row('done-a')).toBeAbsent()
       s.expect(Locator.inside(row('cli-map'), Locator.text('haiku'))).toExist()
-      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toHaveText('2 more…')
+      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toHaveText('Show 2 more')
+      s.expect(Locator.attr('data-row-subagents-toggle', 'active')).toBeAbsent()
       s.click(Locator.attr('data-row-subagents-toggle', 'more'))
+      s.expect(row('crashed')).toExist()
       s.expect(row('done-a')).toExist()
       s.expect(row('crashed')).toHaveAttribute('data-state', 'failed')
-      s.expect(Locator.attr('data-row-subagents-toggle', 'less')).toHaveText('Show less · 2 finished')
+      s.expect(Locator.attr('data-row-subagents-toggle', 'less')).toHaveText('Show less')
+      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toBeAbsent()
       assert.includeMembers([...s.subscriptions], [Subscription.keyOf('thread', 'parent'), 'poll'], 'it reads again while a child runs')
+    }),
+  )
+
+  // Owner 2026-12-16: dozens of subagents dumped all of them under the row at once.
+  it.effect('pages a long list three at a time, offers every running child at once, and folds back to one page', () =>
+    Effect.gen(function* () {
+      const running = Array.from({ length: 5 }, (_, index) => child(`run-${String(index + 1)}`, { startedAt: (index + 1) * 100 }))
+      const finished = [
+        child('done-1', { state: 'finished', startedAt: 50 }),
+        child('done-2', { state: 'finished', startedAt: 100 }),
+        child('done-3', { state: 'finished', startedAt: 150 }),
+      ]
+      const s = yield* loaded({ working: true, rows: [...finished, ...running] })
+      s.expect(row('run-5')).toExist()
+      s.expect(row('run-4')).toExist()
+      s.expect(row('run-3')).toExist()
+      s.expect(row('run-2')).toBeAbsent()
+      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toHaveText('Show 3 more')
+      s.expect(Locator.attr('data-row-subagents-toggle', 'active')).toHaveText('Show all 5 running')
+      s.expect(Locator.attr('data-row-subagents-toggle', 'less')).toBeAbsent()
+      s.click(Locator.attr('data-row-subagents-toggle', 'active'))
+      s.expect(row('run-1')).toExist()
+      s.expect(row('done-3')).toBeAbsent()
+      s.expect(Locator.attr('data-row-subagents-toggle', 'active')).toBeAbsent()
+      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toHaveText('Show 3 more')
+      s.expect(Locator.attr('data-row-subagents-toggle', 'less')).toHaveText('Show less')
+      s.click(Locator.attr('data-row-subagents-toggle', 'less'))
+      s.expect(row('run-2')).toBeAbsent()
+      s.click(Locator.attr('data-row-subagents-toggle', 'more'))
+      s.expect(row('done-3')).toExist()
+      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toHaveText('Show 2 more')
+      s.click(Locator.attr('data-row-subagents-toggle', 'more'))
+      s.expect(row('done-1')).toExist()
+      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toBeAbsent()
     }),
   )
 

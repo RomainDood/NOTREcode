@@ -170,7 +170,7 @@
     {
       "id": "running-rows",
       "title": "See a working thread's subagents under its row and in its context column, each opening its own tab",
-      "summary": "Under a thread whose turn works, the subagents that turn started so far, a notrecode delegation or the Claude Code CLI's own Agent call alike, as dshfiles lists them: the running ones first, each with a glyph by state, its name and its model, three shown then N more… and Show less · N finished. Every subagent opens its own thread as any other thread opens (a CLI subagent's work is mirrored into a thread linked under its parent), and each row says how long it has run. The context column's Subagents card lists the same subagents with their model, login and live time, and a press anywhere (list, card or a turn's row) opens that subagent's thread in a tab, focusing the tab already open, while a target beside a turn's row shows the call that started it; a folded subagents list still names its first three running ones with their model and time. delegation.running is the read for a whole list and delegation.threadSubagents the card's, on every channel.",
+      "summary": "Under a thread whose turn works, the subagents that turn started so far, a notrecode delegation or the Claude Code CLI's own Agent call alike, as dshfiles lists them: the running ones first and newest first, each with a glyph by state, its name and its model, one page of three shown then Show N more, Show all N running for every active one at once and Show less. Every subagent opens its own thread as any other thread opens (a CLI subagent's work is mirrored into a thread linked under its parent), and each row says how long it has run. The context column's Subagents card lists the same subagents with their model, login and live time, and a press anywhere (list, card or a turn's row) opens that subagent's thread in a tab, focusing the tab already open, while a target beside a turn's row shows the call that started it; a folded subagents list still names its first three running ones with their model and time. delegation.running is the read for a whole list and delegation.threadSubagents the card's, on every channel.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["delegation.running", "delegation.threadSubagents", "delegation.threadBackgroundJobs"],
       "proof": [
@@ -182,7 +182,12 @@
         {
           "kind": "unit",
           "file": "plugins/delegation/test/row-subagents.effect.test.ts",
-          "test": "shows the running ones first, three at a time, each with its model, then N more… and Show less"
+          "test": "shows the running ones first, most recent first, three at a time, then pages through the rest"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/row-subagents.effect.test.ts",
+          "test": "pages a long list three at a time, offers every running child at once, and folds back to one page"
         },
         {
           "kind": "cli",

@@ -14,24 +14,28 @@ import { SubagentLabels } from './subagent-labels.ts'
 
 /**
  * A working thread's subagents under its row in the thread list (`thread.row.children`), as dshfiles lists them under an
- * active thread (owner 2026-12-11): one line each, a glyph by state, the name, the model's mark and name; the running ones
- * first, the first three shown, "N more…" for the rest and "Show less · N finished" to fold them again. A delegated child
- * opens its own thread; a CLI subagent (Claude Code's own `Agent` call) opens the parent thread, where its call is a row.
+ * active thread (owner 2026-12-11): one line each, a glyph by state, the name, the model's mark and name; the running
+ * ones first, each newest first, one page shown, "Show N more" for the next page, "Show all N running" for every active
+ * one at once, and "Show less" to fold back to the first page. A delegated child opens its own thread; a CLI subagent
+ * (Claude Code's own `Agent` call) opens the parent thread, where its call is a row.
  *
  * It reads `delegation.running` for its row only while the thread works (`working` param), again whenever the thread
  * gains a message and every 2 s while a child runs; an idle row draws nothing and reads nothing.
  */
 
-/** How many children a row shows before "N more…". */
-const shownAtFirst = 3
+/** How many children one page of a row's list shows. */
+const pageSize = 3
 
 export const RowSubagentsMessage = UiSchema.TaggedEnum({
   Loaded: { threadId: Schema.String, working: Schema.Boolean, rows: Schema.Array(TurnChild), now: Schema.Number },
   Tick: { now: Schema.Number },
   Failed: { message: Schema.String },
   Refresh: {},
-  /** "N more…" or "Show less": every child, or the first few again. */
-  Toggled: {},
+  /** One more page of children, or the first page again. */
+  More: {},
+  Less: {},
+  /** Every running child, leaving the settled ones on their pages. */
+  Active: {},
   Pressed: { id: Schema.String },
 })
 
@@ -69,9 +73,9 @@ const watchThread = (threadId: string) =>
 const polls = Stream.tick('2 seconds').pipe(Stream.map(() => RowSubagentsMessage.Refresh()))
 const ticks = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => RowSubagentsMessage.Tick({ now }))))
 
-/** Running first, then by when each started: the rows a person checks on sit at the top. */
+/** Running first, newest first: the rows a person checks on sit at the top, and a page is the N most recent. */
 const ordered = (rows: ReadonlyArray<TurnChild>) =>
-  rows.toSorted((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || a.startedAt - b.startedAt)
+  rows.toSorted((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || b.startedAt - a.startedAt)
 
 const styles = {
   list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, paddingLeft: 4, listStyle: 'none' }),
@@ -140,7 +144,8 @@ const Model = Schema.Struct({
   /** A turn of the thread works now: only then the rows read and refresh. */
   working: Schema.Boolean,
   rows: Schema.Array(TurnChild),
-  all: Schema.Boolean,
+  /** How many rows the list shows: one page at first, more with `More`, every running one with `Active`. */
+  shown: Schema.Number,
   error: Schema.String,
   /** The clock a running row's duration counts to, ticking each second while one runs. */
   now: Schema.Number,
@@ -149,12 +154,14 @@ const Model = Schema.Struct({
 const Def = Html.component({ name: 'RowSubagents', model: Model, message: RowSubagentsMessage, events: IslandEvents })
 
 export const RowSubagentsNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', working: false, rows: [], all: false, error: '', now: 0 }).run(LoadRowSubagents.make()),
+  init: $ => $.set({ threadId: '', working: false, rows: [], shown: pageSize, error: '', now: 0 }).run(LoadRowSubagents.make()),
   update: {
     Loaded: ($, { threadId, working, rows, now }) => $.evolve({ threadId, working, rows: [...rows], error: '', now }),
     Failed: ($, { message }) => $.evolve({ error: message }),
     Refresh: $ => $.run(LoadRowSubagents.make()),
-    Toggled: $ => $.evolve({ all: !$.model.all }),
+    More: $ => $.evolve({ shown: $.model.shown + pageSize }),
+    Less: $ => $.evolve({ shown: pageSize }),
+    Active: $ => $.evolve({ shown: ordered($.model.rows).filter(row => row.state === 'running').length }),
     Tick: ($, { now }) => $.evolve({ now }),
     Pressed: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
@@ -175,9 +182,12 @@ export const RowSubagentsNoDeps = Def.make({
   view: (h, model) => {
     if (model.rows.length === 0 && model.error === '') return h.div.attr('data-row-subagents', '0').attr('hidden', '')
     const rows = ordered(model.rows)
-    const shown = model.all ? rows : rows.slice(0, shownAtFirst)
+    const shown = rows.slice(0, model.shown)
+    const running = rows.filter(row => row.state === 'running').length
     const hidden = rows.length - shown.length
-    const finished = rows.filter(row => row.state !== 'running').length
+    const hiddenRunning = running - shown.filter(row => row.state === 'running').length
+    const pager = (kind: string, label: string, message: typeof RowSubagentsMessage.Type) =>
+      h.button.attr('type', 'button').class(classes(styles.more, phoneTargets)).attr('data-row-subagents-toggle', kind).on('click', message).children(label)
     return h.div.attr('data-row-subagents', String(rows.length)).children(
       h.ul
         .class(styles.list)
@@ -209,21 +219,9 @@ export const RowSubagentsNoDeps = Def.make({
             ),
           ),
         ),
-      hidden > 0
-        ? h.button
-            .attr('type', 'button')
-            .class(classes(styles.more, phoneTargets))
-            .attr('data-row-subagents-toggle', 'more')
-            .on('click', RowSubagentsMessage.Toggled())
-            .children(`${String(hidden)} more…`)
-        : model.all && rows.length > shownAtFirst
-          ? h.button
-              .attr('type', 'button')
-              .class(classes(styles.more, phoneTargets))
-              .attr('data-row-subagents-toggle', 'less')
-              .on('click', RowSubagentsMessage.Toggled())
-              .children(`Show less · ${String(finished)} finished`)
-          : null,
+      ...(hidden > 0 ? [pager('more', `Show ${String(Math.min(pageSize, hidden))} more`, RowSubagentsMessage.More())] : []),
+      ...(hiddenRunning > 0 ? [pager('active', `Show all ${String(running)} running`, RowSubagentsMessage.Active())] : []),
+      ...(model.shown > pageSize ? [pager('less', 'Show less', RowSubagentsMessage.Less())] : []),
       model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
     )
   },

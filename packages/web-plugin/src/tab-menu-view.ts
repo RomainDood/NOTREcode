@@ -154,8 +154,17 @@ export const sectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<Read
 
 const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<ReadonlyArray<Entry>> => [
   [
-    // A rail icon is not a tab: no Pin tab or Close… rows bury its own (council 2026-12-13).
-    ...(rail(facts) ? [] : [{ value: facts.pinned ? 'unpin' : 'pin', label: facts.pinned ? 'Unpin tab' : 'Pin tab', icon: 'pin' } satisfies Entry]),
+    // A rail icon is not a tab: no Pin tab or Close… rows bury its own (council 2026-12-13). One pin concept for a
+    // thread: the same Pin thread / Unpin thread the thread list's row menu offers, both updating the list and its tab.
+    ...(rail(facts)
+      ? []
+      : [
+          {
+            value: facts.pinned ? 'unpin' : 'pin',
+            label: facts.threadId === '' ? (facts.pinned ? 'Unpin tab' : 'Pin tab') : facts.pinned ? 'Unpin thread' : 'Pin thread',
+            icon: 'pin',
+          } satisfies Entry,
+        ]),
     ...(facts.editable ? [{ value: 'rename', label: facts.threadId === '' ? 'Rename' : 'Edit title', icon: 'pencil' } satisfies Entry] : []),
     // A browser's Duplicate tab, VS Code's split of one editor: the same view again, among the main area's tabs.
     ...(facts.copiable ? [{ value: 'layout:openCopy', label: 'Open another in a tab', icon: 'plus' } satisfies Entry] : []),

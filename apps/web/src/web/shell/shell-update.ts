@@ -498,6 +498,21 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     recoverLoad: BuildSkew.recoverLoad,
   })
 
+  /** Pins or unpins every thread panel `pins` names, without moving the focus (a list press keeps the caret in the list). */
+  const pinThreadPanels = (model: ShellModel, pins: Readonly<Record<string, boolean>>): ShellModel => {
+    let panels = model.panels
+    let changed = false
+    for (const panel of Object.values(panels.layout.panels)) {
+      if (panel.kind !== shellKinds.thread) continue
+      const threadId = ShellLayout.threadOf(panel)
+      const pinned = pins[threadId]
+      if (pinned === undefined || (panel.pinned === true) === pinned) continue
+      panels = layout.layoutUpdate(panels, LayoutMessage.PinnedTab({ panel: panel.id, pinned })).model
+      changed = true
+    }
+    return changed ? { ...model, panels } : model
+  }
+
   /** A tab's title as it draws: the thread's, the panel's own, else its kind's under the person's name. */
   const shownTitle = (model: ShellModel, panel: Panel): string =>
     ShellRead.panelTitle(model, panel) ?? panel.title ?? options.registry.kind(panel.kind)?.title ?? model.knownKinds[panel.kind]?.title ?? panel.kind
@@ -860,6 +875,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       },
       ReceivedThreadTitles: (message): ShellStep => step({ ...model, threadTitles: message.threads }),
       ReceivedThreadOrder: (message): ShellStep => step({ ...model, threadOrder: message.threads }),
+      ReceivedThreadPins: (message): ShellStep => step(pinThreadPanels({ ...model, threadPins: message.pins }, message.pins)),
       FocusedThreadSearch: (): ShellStep => step(model, [MoveFocus.make({ selector: '#thread-search' })]),
       FocusedPageSearch: (message): ShellStep => step(model, [FocusPageSearch.make({ selector: message.selector })]),
       LocatedUi: (message): ShellStep => step(model, [LocateUiItem.make({ slot: message.slot, item: message.item ?? '' })]),
@@ -1216,10 +1232,21 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           next.model.gesture.value === 'dragging' && next.model.gesture.context.source?.kind === shellKinds.settingsSection && model.settings.isOpen
         const base = draggedFromSettings ? closeSettings(model) : model
         const offerSaved = model.railOfferSave !== null && next.model.saved >= model.railOfferSave
+        // A thread tab opened while its thread is pinned (the list's facts) takes the pin too: one pin concept.
+        const known = new Set(Object.keys(base.panels.layout.panels))
+        const pinnedNew: Record<string, boolean> = {}
+        for (const panel of Object.values(next.model.layout.panels))
+          if (!known.has(panel.id) && panel.kind === shellKinds.thread) {
+            const pinned = base.threadPins[ShellLayout.threadOf(panel)]
+            if (pinned !== undefined) pinnedNew[panel.id] = pinned
+          }
+        let pinnedPanels = next.model
+        for (const [panel, pinned] of Object.entries(pinnedNew))
+          pinnedPanels = layout.layoutUpdate(pinnedPanels, LayoutMessage.PinnedTab({ panel, pinned })).model
         return step(
           {
             ...base,
-            panels: next.model,
+            panels: pinnedPanels,
             tabSubmenu: submenu,
             sidebarOpen: opened ? false : base.sidebarOpen,
             railUndo,
@@ -1446,6 +1473,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       dialogDrawn: null,
       threadTitles: [],
       threadOrder: [],
+      threadPins: {},
       threads: {},
       threadList: {},
       config: {},

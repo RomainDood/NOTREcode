@@ -2,6 +2,7 @@ import { threadsMark } from '@notrecode/threads/facts'
 import { threadsRename } from '@notrecode/threads/contracts'
 import { Clock, Effect, Match } from 'effect'
 import { copyText } from '@notrecode/web-plugin/clipboard'
+import { threadPinMarks } from '@notrecode/web-plugin/shell-channel'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { describeError } from '../errors.ts'
 import type { KernelClient } from '../kernel-client.ts'
@@ -15,6 +16,7 @@ import type { ThreadAct } from './thread-tab-act.ts'
 
 /** What a mark sends to `threads.mark`; a snooze's time is read here, where the clock is. */
 const markInput = (mark: Extract<ThreadAct, { readonly _tag: 'Mark' }>['mark'], now: number) => {
+  if (mark === 'pin' || mark === 'unpin') return { pinned: mark === 'pin' }
   if (mark === 'done' || mark === 'undone') return { done: mark === 'done' }
   if (mark === 'snooze-hour') return { snoozedUntil: now + 3_600_000 }
   if (mark === 'snooze-tomorrow') {
@@ -64,6 +66,11 @@ export const runThreadAct = (options: {
     Mark: act =>
       Clock.currentTimeMillis.pipe(
         Effect.flatMap(now => options.client.invoke(threadsMark, { thread: options.threadId, ...markInput(act.mark, now) })),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (act.mark === 'pin' || act.mark === 'unpin') threadPinMarks.publish({ threadId: options.threadId, pinned: act.mark === 'pin' })
+          }),
+        ),
         Effect.asVoid,
         Effect.catch(error => told(`Could not change the thread's status: ${describeError(error)}. Try again from the tab's menu.`)),
       ),

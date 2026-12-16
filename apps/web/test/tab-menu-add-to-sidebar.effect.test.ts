@@ -43,6 +43,17 @@ describe("a main-area tab's menu adds it to a sidebar", () => {
     }),
   )
 
+  it.effect('a thread tab names the one thread pin, while another tab keeps Pin tab', () =>
+    Effect.gen(function* () {
+      const pinned = yield* HtmlScene.make(TabMenuView, { facts: facts({ pinned: true }), submenu: '', header: false })
+      pinned.expect(Locator.attr('data-tab-menu-item', 'unpin')).toHaveText('Unpin thread')
+      const unpinned = yield* HtmlScene.make(TabMenuView, { facts: facts({ pinned: false }), submenu: '', header: false })
+      unpinned.expect(Locator.attr('data-tab-menu-item', 'pin')).toHaveText('Pin thread')
+      const other = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pinned: true }), submenu: '', header: false })
+      other.expect(Locator.attr('data-tab-menu-item', 'unpin')).toHaveText('Unpin tab')
+    }),
+  )
+
   it.effect('a tab that already sits in a sidebar, or floats, is not added to one again', () =>
     Effect.gen(function* () {
       for (const place of ['left', 'right', 'floating'] as const) {

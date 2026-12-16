@@ -8,7 +8,7 @@ import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { focusedThreadAttribute, followingAttribute } from '@notrecode/web-plugin/page-focus'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
 import { viewer } from '@notrecode/web-plugin/viewer'
-import { threadOrderChannel } from '@notrecode/web-plugin/shell-channel'
+import { threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
 import { Clock, Effect, Option, Predicate, Queue, Schedule, Schema, Stream } from 'effect'
 import { BuildSkew } from '../build-skew.ts'
 import { describeError } from '../errors.ts'
@@ -555,6 +555,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       Subscription.make('thread-titles', connected, on => (on ? threadTitles : Stream.empty)),
       Subscription.make('thread-order', threadOrderChannel.changes.pipe(Stream.map(threads => ShellMessage.ReceivedThreadOrder({ threads: [...threads] })))),
+      Subscription.make('thread-pins', threadPinsChannel.changes.pipe(Stream.map(pins => ShellMessage.ReceivedThreadPins({ pins: { ...pins } })))),
       Subscription.make('threads-leaving', connected, on => (on ? threadsLeaving : Stream.empty)),
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
       Subscription.make('max-tabs', connected, on => (on ? maxTabs : Stream.empty)),

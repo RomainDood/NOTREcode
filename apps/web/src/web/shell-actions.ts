@@ -2485,9 +2485,18 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Pin or unpin a tab',
     description:
-      'Pins a tab (`pinned: true`) or unpins it (`false`; left out, it flips): a pinned tab leads its strip, shows a pin instead of its close button, and Close other tabs / Close tabs to the right keep it.',
+      'Pins a tab (`pinned: true`) or unpins it (`false`; left out, it flips): a pinned tab leads its strip, shows a pin instead of its close button, and Close other tabs / Close tabs to the right keep it. On a thread tab it pins or unpins the thread itself too (the list and its tab share the one pin).',
     input: Schema.Struct({ ...tabInput.fields, pinned: Schema.optionalKey(Schema.Boolean) }),
-    run: call => onTab(call, call.input.panel, tab => [LayoutMessage.PinnedTab({ panel: tab.id, pinned: call.input.pinned ?? tab.pinned !== true })]),
+    run: call => {
+      const tab = tabOf(call.model, call.input.panel)
+      if (typeof tab === 'string') return tab
+      const pinned = call.input.pinned ?? tab.pinned !== true
+      const threadId = tab.kind === shellKinds.thread ? ShellLayout.threadOf(tab) : ''
+      return [
+        call.m.GotPanelsMessage({ message: LayoutMessage.PinnedTab({ panel: tab.id, pinned }) }),
+        ...(threadId === '' ? [] : [call.m.ActedOnThread({ threadId, act: { _tag: 'Mark', mark: pinned ? 'pin' : 'unpin' } })]),
+      ]
+    },
     palette: () => [{ label: 'Pin or unpin the tab', icon: 'pin', keywords: 'pin tab keep sticky', input: empty, onQuery: true }],
   }),
   action({
@@ -2895,7 +2904,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: "Change a thread's status",
     description:
-      "Marks a thread done or not done, unread, snoozed for an hour or until tomorrow 9:00, or awake again (`threads.mark`), as a thread tab's Change status › does. Run only when the user asked.",
+      "Pins or unpins a thread, marks it done or not done, unread, snoozed for an hour or until tomorrow 9:00, or awake again (`threads.mark`), as the thread list's row menu and a thread tab's menu do. Run only when the user asked.",
     input: Schema.Struct({ threadId: ThreadId, mark: ThreadMark }),
     run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'Mark', mark: call.input.mark } })],
   }),

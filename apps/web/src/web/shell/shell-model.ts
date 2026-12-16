@@ -229,6 +229,8 @@ export const ShellModel = Schema.Struct({
   threadTitles: Schema.Array(ThreadTitle),
   /** The thread ids in the order the thread list draws them (`@notrecode/web-plugin/thread-order`): what Alt+↑/↓ walk. */
   threadOrder: Schema.Array(Schema.String),
+  /** The thread pins the list knows, by thread id: an open thread tab keeps the same pin (one pin concept). */
+  threadPins: Schema.Record(Schema.String, Schema.Boolean),
   /** Every thread tab's live panel, keyed by the layout's panel id. */
   threads: Schema.Record(Schema.String, ThreadPanelModel),
   threadList: EmptyModel,
@@ -398,6 +400,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   SyncedThreadPanels: {},
   ReceivedThreadTitles: { threads: Schema.Array(ThreadTitle) },
   ReceivedThreadOrder: { threads: Schema.Array(Schema.String) },
+  /** The thread list's loaded rows' pins: the open thread tabs follow them. */
+  ReceivedThreadPins: { pins: Schema.Record(Schema.String, Schema.Boolean) },
   /** `page.threads.search.focus` opened the thread list: the caret goes to its search once the list is drawn. */
   FocusedThreadSearch: {},
   /** `page.thread.find` found a page's own search field (Settings, a plugin page): the caret goes there instead. */

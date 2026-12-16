@@ -24,7 +24,7 @@ import { Array, Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } 
 import { classes, inlineError, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { ThreadGlyph } from './thread-glyph.ts'
-import { shellChannel, ShellSnapshot, threadOrderChannel } from '@notrecode/web-plugin/shell-channel'
+import { shellChannel, ShellSnapshot, threadOrderChannel, threadPinMarks, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { pageSlots, pageTurns } from '@notrecode/web-plugin/page-sources'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -94,6 +94,17 @@ const Facts = Schema.Struct({
   account: Schema.String,
 })
 type Facts = typeof Facts.Type
+
+/** A row's optimistic mark while `threads.mark` is in flight: the patch to show and the facts to restore on failure. */
+const PendingMark = Schema.Struct({
+  mark: Schema.String,
+  before: Facts,
+  pinned: Schema.optionalKey(Schema.Boolean),
+  done: Schema.optionalKey(Schema.Boolean),
+  snoozedUntil: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  unread: Schema.optionalKey(Schema.Boolean),
+})
+type PendingMark = typeof PendingMark.Type
 
 /** The list's counts (`@notrecode/threads/facts`, `threads.counts`), mirrored like the facts. */
 const Counts = Schema.Struct({
@@ -319,7 +330,11 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ChoseProject: { project: Schema.String },
   /** The row menu's marks (DSH's Pin, Done, Snooze, Mark unread): the reader's own, through `threads.mark`. */
   MarkThread: { threadId: Schema.String, mark: Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']) },
-  Marked: { threadId: Schema.String },
+  Marked: { threadId: Schema.String, mark: Schema.optionalKey(Schema.String) },
+  /** `threads.mark` failed: the optimistic facts roll back to what the row showed before. */
+  MarkFailed: { threadId: Schema.String, mark: Schema.String, message: Schema.String },
+  /** A thread tab's own pin toggled (`page.tab.pin`): the list applies the pin at once, then reads the facts again. */
+  RemotePinned: { threadId: Schema.String, pinned: Schema.Boolean },
   CopyLink: { threadId: Schema.String },
   CopiedLink: { copied: Schema.Boolean },
   /** `threads.facts` answered for the rows on the page: their state, activity, notices, jobs, subagents and marks. */
@@ -598,6 +613,47 @@ const markInput = (mark: string, now: number) => {
   return { unread: true as const }
 }
 
+const pendingMark = (mark: RowMark, before: Facts, now: number): PendingMark => ({ mark, before, ...markInput(mark, now) })
+
+/** A read while a mark is in flight shows the mark's patch, so the row does not jump back until the server answers. */
+const withPendingMark = (fact: Facts, pending: PendingMark | undefined): Facts =>
+  pending === undefined
+    ? fact
+    : {
+        ...fact,
+        ...(pending.pinned === undefined ? {} : { pinned: pending.pinned }),
+        ...(pending.done === undefined ? {} : { done: pending.done }),
+        ...(pending.snoozedUntil === undefined ? {} : { snoozedUntil: pending.snoozedUntil }),
+        ...(pending.unread === undefined ? {} : { unread: pending.unread }),
+      }
+
+const stateOfModel = (
+  model: { readonly activity: ReadonlyArray<ThreadActivity>; readonly facts: Readonly<Record<string, Facts>> },
+  threadId: string,
+): Facts['state'] => {
+  const live = model.activity.find(entry => entry.threadId === threadId)?.state
+  if (live === 'running') return 'working'
+  if (live === 'waiting') return 'waiting'
+  return model.facts[threadId]?.state ?? 'idle'
+}
+
+const sectionOfModel = (
+  model: { readonly activity: ReadonlyArray<ThreadActivity>; readonly facts: Readonly<Record<string, Facts>> },
+  threadId: string,
+): ThreadSection => ThreadSections.sectionOf({ archived: false, state: stateOfModel(model, threadId), facts: model.facts[threadId] })
+
+const adjustCounts = (counts: Counts | null, from: ThreadSection, to: ThreadSection): Counts | null => {
+  if (counts === null || from === to) return counts
+  const move = (sections: Counts['sections'], section: ThreadSection, delta: number): Counts['sections'] =>
+    section === 'archived' ? sections : { ...sections, [section]: Math.max(0, sections[section] + delta) }
+  return {
+    ...counts,
+    sections: move(move(counts.sections, from, -1), to, 1),
+    pinned: Math.max(0, counts.pinned + (to === 'pinned' ? 1 : 0) - (from === 'pinned' ? 1 : 0)),
+    done: Math.max(0, counts.done + (to === 'done' ? 1 : 0) - (from === 'done' ? 1 : 0)),
+  }
+}
+
 export class MarkThread extends Command.Service<MarkThread>()('thread-list-island/MarkThread', {
   args: { threadId: Schema.String, mark: Schema.String },
   success: ThreadListMessage,
@@ -612,8 +668,12 @@ export class MarkThread extends Command.Service<MarkThread>()('thread-list-islan
           const now = yield* Clock.currentTimeMillis
           yield* client.invoke(contracts.threadsMark, { thread: threadId, ...markInput(mark, now) })
 
-          return ThreadListMessage.Marked({ threadId })
-        }).pipe(Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: `Could not mark the thread: ${describeError(error)}` }))))
+          return ThreadListMessage.Marked({ threadId, mark })
+        }).pipe(
+          Effect.catch(error =>
+            Effect.succeed(ThreadListMessage.MarkFailed({ threadId, mark, message: `Could not mark the thread: ${describeError(error)}` })),
+          ),
+        )
     }),
   )
 }
@@ -1513,7 +1573,9 @@ const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
   const marks: ReadonlyArray<RowMenuEntry> = archived
     ? []
     : [
-        facts?.pinned === true ? { value: 'unpin', label: 'Unpin', icon: 'pin', key: 'P' } : { value: 'pin', label: 'Pin', icon: 'pin', key: 'P' },
+        facts?.pinned === true
+          ? { value: 'unpin', label: 'Unpin thread', icon: 'pin', key: 'P' }
+          : { value: 'pin', label: 'Pin thread', icon: 'pin', key: 'P' },
         facts?.done === true
           ? { value: 'undone', label: 'Not done', icon: 'circleCheck', key: 'E' }
           : { value: 'done', label: 'Done', icon: 'circleCheck', key: 'E' },
@@ -1647,6 +1709,8 @@ const ThreadListDef = Html.component({
     expandedParents: Schema.Array(Schema.String),
     /** The rows' facts by thread id; a row without any is drawn from its thread alone. */
     facts: Schema.Record(Schema.String, Facts),
+    /** Marks waiting for `threads.mark`: their optimistic patch stays over a facts read until the server answers. */
+    pendingMarks: Schema.Record(Schema.String, PendingMark),
     /** Bumped when a turn moves: the facts are read again. */
     factsVersion: Schema.Number,
     /**
@@ -1737,6 +1801,7 @@ const makeThreadList = (compact: boolean) =>
         filtersOpen: false,
         expandedParents: readListFolds().expandedParents,
         facts: {},
+        pendingMarks: {},
         factsVersion: 0,
         factsRead: false,
         hits: [],
@@ -1784,6 +1849,10 @@ const makeThreadList = (compact: boolean) =>
           $.model.factsVersion,
         ] as const,
         readFacts,
+      ),
+      Subscription.make(
+        'thread-pin-marks',
+        threadPinMarks.changes.pipe(Stream.map(mark => ThreadListMessage.RemotePinned({ threadId: mark.threadId, pinned: mark.pinned }))),
       ),
       Subscription.make(
         'hosts',
@@ -2081,15 +2150,64 @@ const makeThreadList = (compact: boolean) =>
         ListUrl.write({ group: next }, 'push')
         return $.evolve({ group: next })
       },
-      MarkThread: ($, { threadId, mark }) => $.evolve({ menu: '' }).run(MarkThread.make({ threadId, mark })),
-      // The marks moved a row between sections: read the facts again rather than guess what the server decided.
-      Marked: $ => $.evolve({ factsVersion: $.model.factsVersion + 1 }),
+      MarkThread: ($, { threadId, mark }) => {
+        const current = $.model.facts[threadId]
+        if (current === undefined) return $.evolve({ menu: '' }).run(MarkThread.make({ threadId, mark }))
+        // Optimistic: the row takes the mark and its section at once, while `threads.mark` is in flight.
+        const pending = pendingMark(mark, current, $.model.now)
+        const facts = { ...$.model.facts, [threadId]: withPendingMark(current, pending) }
+        const from = sectionOfModel($.model, threadId)
+        const to = sectionOfModel({ activity: $.model.activity, facts }, threadId)
+        return $.evolve({
+          menu: '',
+          facts,
+          pendingMarks: { ...$.model.pendingMarks, [threadId]: pending },
+          counts: adjustCounts($.model.counts, from, to),
+        }).run(MarkThread.make({ threadId, mark }))
+      },
+      // The marks moved a row between sections: read the facts again to reconcile the server's answer.
+      Marked: ($, { threadId, mark }) => {
+        const pending = $.model.pendingMarks[threadId]
+        if (pending === undefined || (mark !== undefined && pending.mark !== mark)) return $.evolve({ factsVersion: $.model.factsVersion + 1 })
+        const { [threadId]: _reconciled, ...pendingMarks } = $.model.pendingMarks
+        return $.evolve({ pendingMarks, factsVersion: $.model.factsVersion + 1 })
+      },
+      MarkFailed: ($, { threadId, mark, message }) => {
+        const pending = $.model.pendingMarks[threadId]
+        if (pending === undefined || pending.mark !== mark) return $.evolve({ factsVersion: $.model.factsVersion + 1, error: message })
+        const facts = { ...$.model.facts, [threadId]: pending.before }
+        const from = sectionOfModel($.model, threadId)
+        const to = sectionOfModel({ activity: $.model.activity, facts }, threadId)
+        const { [threadId]: _rolledBack, ...pendingMarks } = $.model.pendingMarks
+        return $.evolve({
+          facts,
+          pendingMarks,
+          counts: adjustCounts($.model.counts, from, to),
+          factsVersion: $.model.factsVersion + 1,
+          error: message,
+        })
+      },
+      RemotePinned: ($, { threadId, pinned }) => {
+        const current = $.model.facts[threadId]
+        if (current === undefined || current.pinned === pinned) return $.evolve({ factsVersion: $.model.factsVersion + 1 })
+        const facts = { ...$.model.facts, [threadId]: { ...current, pinned } }
+        const from = sectionOfModel($.model, threadId)
+        const to = sectionOfModel({ activity: $.model.activity, facts }, threadId)
+        return $.evolve({ facts, counts: adjustCounts($.model.counts, from, to), factsVersion: $.model.factsVersion + 1 })
+      },
       CopyLink: ($, { threadId }) => $.evolve({ menu: '' }).run(CopyLink.make({ threadId })),
       CopiedLink: ($, { copied }) => {
         const toasted = startToast($.model.toastSeq, { message: copied ? 'Link copied' : 'Could not copy the link: the browser refused the clipboard.' })
         return $.evolve(toasted).run(ExpireToast.make({ id: toasted.toast.id }))
       },
-      LoadedFacts: ($, { facts }) => $.evolve({ facts: { ...$.model.facts, ...Object.fromEntries(facts.map(fact => [fact.thread, fact])) }, factsRead: true }),
+      LoadedFacts: ($, { facts }) =>
+        $.evolve({
+          facts: {
+            ...$.model.facts,
+            ...Object.fromEntries(facts.map(fact => [fact.thread, withPendingMark(fact, $.model.pendingMarks[fact.thread])])),
+          },
+          factsRead: true,
+        }),
       Watched: ($, { event }) => {
         // A feed restart re-sends the whole list for the server's default filter: read the page again as this view asks it.
         if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project)))
@@ -3409,6 +3527,15 @@ const makeThreadList = (compact: boolean) =>
           ].map(thread => thread.id)
       // The dock's list is what Alt+↑/↓ walk (`page.thread.next`); the phone landing's short list is not.
       if (!model.compact) threadOrderChannel.publish(order)
+      // One pin concept: every known row's pin reaches the shell, which keeps its open thread tabs on the same state.
+      threadPinsChannel.publish(
+        Object.fromEntries(
+          model.threads.flatMap(thread => {
+            const facts = model.facts[thread.id]
+            return facts === undefined ? [] : [[thread.id, facts.pinned] as const]
+          }),
+        ),
+      )
       const rover = ListKeys.rovingRow(order, model.cursor, model.activeThreadId) ?? ''
       /** Right expands a row's subagent threads (then steps into the first), Left folds them or goes back to the parent. */
       const treeMove = (thread: Thread, key: string) => {

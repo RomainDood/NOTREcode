@@ -66,3 +66,47 @@ export const shellChannel = makeShellChannel()
  * the shell's `page.thread.next` / `page.thread.previous` follow it, so Alt+↑/↓ walk what the person sees.
  */
 export const threadOrderChannel = makePageChannel<ReadonlyArray<string>>([], sameIds)
+
+/** The pins the list knows, by thread id: one pin concept, so the open thread tabs follow the list's thread marks. */
+type ThreadPinStates = Readonly<Record<string, boolean>>
+
+const samePins = (left: ThreadPinStates, right: ThreadPinStates): boolean => {
+  const keys = Object.keys(left)
+  return keys.length === Object.keys(right).length && keys.every(key => right[key] === left[key])
+}
+
+/** The list publishes each loaded row's thread pin from its view; the shell follows it to pin or unpin the open tabs. */
+export const threadPinsChannel = makePageChannel<ThreadPinStates>({}, samePins)
+
+/** A value one side publishes once, without a current value for a late subscriber (one mark per press, not state). */
+interface PageEvents<A> {
+  readonly changes: Stream.Stream<A>
+  readonly publish: (event: A) => void
+}
+
+const makePageEvents = <A>(): PageEvents<A> => {
+  const listeners = new Set<(event: A) => void>()
+  return {
+    changes: Stream.callback<A>(queue =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const listener = (event: A) => Queue.offerUnsafe(queue, event)
+          listeners.add(listener)
+          return listener
+        }),
+        listener => Effect.sync(() => listeners.delete(listener)),
+      ),
+    ),
+    publish: event => {
+      for (const listener of listeners) listener(event)
+    },
+  }
+}
+
+/** A thread pin toggled from a tab's own menu: the open list applies it at once, then reconciles with `threads.facts`. */
+interface ThreadPinMark {
+  readonly threadId: string
+  readonly pinned: boolean
+}
+
+export const threadPinMarks = makePageEvents<ThreadPinMark>()

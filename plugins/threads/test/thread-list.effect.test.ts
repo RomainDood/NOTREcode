@@ -950,6 +950,55 @@ describe('the thread list rows', () => {
     }),
   )
 
+  it.effect('scene: Unpin thread shows at once in the list, while threads.mark is still in flight, and reconciles on its answer', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '0:1:2']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
+      s.click(Locator.attr('data-row-actions', 'a'))
+      s.expect(Locator.attr('data-row-menu-item', 'unpin')).toHaveText(/Unpin thread/u)
+      s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value: 'unpin' }))
+      // No resolve yet: the row has already left Pinned and its count moved, not a minute later.
+      s.expect(Locator.attr('data-section', 'pinned')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'a'))).toExist()
+      s.expectExact(MarkThread.make({ threadId: 'a', mark: 'unpin' })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'a', mark: 'unpin' }))
+      s.subscription(Subscription.keyOf('facts', ['a', 1]), ThreadListMessage.LoadedFacts({ facts: [fact('a', false)] }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'a'))).toExist()
+    }),
+  )
+
+  it.effect('scene: a failed unpin puts the row back in Pinned at once and names the failure', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '0:1:2']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }),
+      )
+      pick(s, 'a', 'unpin')
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'a'))).toExist()
+      s.resolve(MarkThread, ThreadListMessage.MarkFailed({ threadId: 'a', mark: 'unpin', message: 'Could not mark the thread: offline' }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'a'))).toBeAbsent()
+    }),
+  )
+
+  it.effect("scene: a pin toggled from a thread tab's own menu moves the row at once and reconciles", () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('a', false)] }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'a'))).toExist()
+      s.subscription('thread-pin-marks', ThreadListMessage.RemotePinned({ threadId: 'a', pinned: true }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
+      s.subscription(Subscription.keyOf('facts', ['a', 1]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
+    }),
+  )
+
   it.effect('scene: a search with no hit offers Clear search, which empties the field', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])

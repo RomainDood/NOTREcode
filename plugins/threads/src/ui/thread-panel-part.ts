@@ -356,18 +356,28 @@ const landOnSince = (scroller: Element, saved: ReadingPlace | null) =>
     setup => Effect.sync(setup.stop),
   )
 
-const FollowTail = Mount.makeStream('FollowTail', { args: { reading: Schema.NullOr(ReadingPlace) } }, (element: Element, { reading }) =>
-  Stream.unwrap(
-    landOnSince(element, reading).pipe(
-      Effect.map(setup =>
-        Stream.fromEventListener<Event>(element, 'scroll', { passive: true }).pipe(
-          Stream.filter(() => element.isConnected && !setup.restoring()),
-          Stream.map(() => readingPlace(element)),
-          Stream.changesWith((left, right) => left.top === right.top && left.messageId === right.messageId && left.offset === right.offset),
-        ),
-      ),
+const FollowTail = Mount.makeStream(
+  'FollowTail',
+  { args: { scroller: Schema.String, reading: Schema.NullOr(ReadingPlace) } },
+  (node: Element, { scroller, reading }) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        // The scroller is kept across a thread switch: a fresh thread opens at its newest message (the reversed column's
+        // 0) instead of the previous thread's offset.
+        const element = node.ownerDocument.getElementById(scroller)
+        if (element === null) return Stream.empty
+        if (reading === null) element.scrollTop = 0
+        return yield* landOnSince(element, reading).pipe(
+          Effect.map(setup =>
+            Stream.fromEventListener<Event>(element, 'scroll', { passive: true }).pipe(
+              Stream.filter(() => element.isConnected && !setup.restoring()),
+              Stream.map(() => readingPlace(element)),
+              Stream.changesWith((left, right) => left.top === right.top && left.messageId === right.messageId && left.offset === right.offset),
+            ),
+          ),
+        )
+      }),
     ),
-  ),
 )
 
 export type ThreadPanelMessage = typeof ThreadPanelMessage.Type
@@ -1701,18 +1711,22 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 .children(inputs.region(ThreadRegions.composerMeter, {}, itemEvent)),
                         ),
                   h.div
-                    .key(`thread-scroll:${model.threadView.threadId}`)
+                    .key('thread-scroll')
                     .attr('id', scopedId('thread-scroll'))
                     .attr('data-part', 'thread-scroll')
                     // Whether the reader's place was read yet (`threads.seen`): a "Since you left" line can only follow it.
                     .attr('data-seen', model.threadView.seen.thread === model.threadView.threadId ? 'read' : 'reading')
                     .class(styles.scroll)
-                    .onMount(
-                      FollowTail({ reading: model.reading }).pipe(
-                        Mount.map(place => inputs.wrap(ThreadPanelMessage.Scrolled({ threadId: model.threadView.threadId, place }))),
-                      ),
-                    )
                     .children(
+                      h.span
+                        .key(`follow-tail:${model.threadView.threadId}`)
+                        .attr('data-part', 'follow-tail')
+                        .style({ display: 'contents' })
+                        .onMount(
+                          FollowTail({ scroller: scopedId('thread-scroll'), reading: model.reading }).pipe(
+                            Mount.map(place => inputs.wrap(ThreadPanelMessage.Scrolled({ threadId: model.threadView.threadId, place }))),
+                          ),
+                        ),
                       h.div
                         .class(styles.timelineColumn)
                         .style(columnStyle(model))

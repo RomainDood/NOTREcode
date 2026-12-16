@@ -221,7 +221,7 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
     LoadTools: (): Effect.Effect<void, unknown> =>
       Effect.all(
         [
-          connection.invoke(toolsList, {}),
+          connection.invoke(toolsList, { channel: 'palette' }),
           connection.invokeEncoded('ui.contributions', {}).pipe(
             Effect.map(contributions => ({
               composerCommands: ComposerCommands.read(contributions),

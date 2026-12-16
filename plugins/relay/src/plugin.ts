@@ -417,7 +417,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             // What `@tools` stands for, resolved once per generation: a device granted `@tools` gets the current tool set.
             const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String) })
             const kernel = yield* Kernel
-            const resolveTools = kernel.invokeEncoded('tools.ids', {}).pipe(
+            const resolveTools = kernel.invokeEncoded('tools.ids', { channel: 'tools' }).pipe(
               Effect.flatMap(Schema.decodeUnknownEffect(ToolIds)),
               Effect.map(list => new Set(list.operations)),
               Effect.tap(ids => Effect.sync(() => (tools = ids))),

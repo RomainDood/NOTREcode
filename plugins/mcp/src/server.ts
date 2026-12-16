@@ -379,9 +379,11 @@ export const registrations = (options: McpServeOptions) =>
         if (options.exclude !== undefined) filters.exclude = options.exclude
         return filters
       }
+      /** This MCP server lists the tools the `mcp` channel reaches: a tool whose exposure omits it stays off `tools/list`. */
+      const mcpFilters = () => ({ ...filtersOf(), channel: 'mcp' as const })
 
       const sync = Effect.gen(function* () {
-        const catalog = yield* options.kernel.invoke(toolsList, filtersOf()).pipe(withInvocation(serverInvocation))
+        const catalog = yield* options.kernel.invoke(toolsList, mcpFilters()).pipe(withInvocation(serverInvocation))
         const servable = yield* Effect.forEach(catalog.tools, tool =>
           Effect.map(
             mcpInputSchema(options.kernel, tool),

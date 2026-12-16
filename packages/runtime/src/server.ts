@@ -382,7 +382,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     })
 
   // `tools.ids` per generation: a plugin that exposes an operation (or a reload that drops one) changes what `@tools` serves.
-  const refreshTools = options.kernel.invokeEncoded('tools.ids', {}).pipe(
+  const refreshTools = options.kernel.invokeEncoded('tools.ids', { channel: 'tools' }).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(ToolIds)),
     Effect.map(list => new Set(list.operations)),
     withLocalParticipant({ participant: options.config.participant, project: null }),

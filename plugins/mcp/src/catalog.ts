@@ -4,6 +4,7 @@ import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Context, Effect, Option, Schema } from 'effect'
 import {
+  channelOmission,
   type Exposure,
   type ResourceDescriptor,
   type ToolDescriptor,
@@ -135,12 +136,13 @@ const describeTool = (operation: AnyOperation, exposure: ToolExposure | undefine
   // A descriptor carries a title, a render spec, CLI naming or completions only when the exposure sets them.
   // A tool with no declared title is named by its description's first sentence: a reader picking tools in Settings
   // lists a name, never only the raw operation id (`mcp.surface.core`).
-  const optional: { -readonly [Key in 'title' | 'render' | 'cli' | 'complete' | 'audience']?: ToolDescriptor[Key] } = {}
+  const optional: { -readonly [Key in 'title' | 'render' | 'cli' | 'complete' | 'audience' | 'omit']?: ToolDescriptor[Key] } = {}
   if (exposure?.title !== undefined) optional.title = exposure.title
   if (exposure?.render !== undefined) optional.render = exposure.render
   if (exposure?.cli !== undefined) optional.cli = exposure.cli
   if (exposure?.complete !== undefined) optional.complete = exposure.complete
   if (exposure?.audience !== undefined) optional.audience = exposure.audience
+  if (exposure?.omit !== undefined) optional.omit = exposure.omit
   return {
     operation: operation.id,
     kind,
@@ -172,12 +174,18 @@ const selectTools = Effect.fn('tools select')(function* (input: ToolsListInput) 
   // Two entries for one operation merge, the later one's fields winning: a plugin may add a `render` to a default entry.
   const markedTools = new Map<string, ToolExposure>()
   for (const entry of marked) if (entry._tag === 'Tool') markedTools.set(entry.operation, { ...markedTools.get(entry.operation), ...entry })
+  // A channel asks only for what it reaches: a tool whose exposure omits it (with its reason) is left out.
+  const reaches = (id: string) => input.channel === undefined || channelOmission({ omit: markedTools.get(id)?.omit, channel: input.channel }) === undefined
   const ids =
     input.scope === 'all'
       ? [...registry.keys()]
-      : [...markedTools.keys(), ...[...registry.keys()].filter(id => (input.include ?? []).some(pattern => ToolCatalog.matchesToolPattern(pattern, id)))]
+      : [
+          ...[...markedTools.keys()].filter(reaches),
+          ...[...registry.keys()].filter(id => (input.include ?? []).some(pattern => ToolCatalog.matchesToolPattern(pattern, id))),
+        ]
   const entries = [...new Set(ids)]
     .filter(wanted)
+    .filter(reaches)
     .sort()
     .flatMap((id): ReadonlyArray<SelectedTool> => {
       const operation = registry.get(id)

@@ -58,7 +58,7 @@ const catalogOf = Effect.fn('catalog of')(function* (agent: ResolvedAgent, alway
   const exclude = patterns.flatMap(pattern => (pattern.startsWith('!') ? [pattern.slice(1)] : []))
   const include = patterns.filter(pattern => !pattern.startsWith('!') && pattern !== exposedMark)
   const exposed = patterns.includes(exposedMark)
-  const listed = yield* kernel.invoke(toolsIds, exposed ? { include, exclude } : { scope: 'all', exclude })
+  const listed = yield* kernel.invoke(toolsIds, exposed ? { include, exclude, channel: 'mcp' } : { scope: 'all', exclude, channel: 'mcp' })
 
   const skip = new Set([...always, toolsSearch.id])
   return AgentPresets.filterTools(

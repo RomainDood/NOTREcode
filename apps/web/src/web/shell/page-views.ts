@@ -20,10 +20,15 @@ import { Effect, Stream } from 'effect'
  * The dialogs, the queue and the context view stay `Component.lazy`, as the panel drew them: each loads with its first
  * draw, never with this chunk.
  */
-const CloneDialog = Component.lazy('CloneDialog', () => import('@notrecode/workspace/clone-dialog').then(module => module.CloneDialog))
-const AddMachineDialog = Component.lazy('AddMachineDialog', () => import('@notrecode/web-app/add-machine').then(module => module.AddMachineDialog))
-const Queue = Component.lazy('Queue', () => import('../views/queue-component.ts').then(module => module.Queue))
-const ThreadContext = Component.lazy('ThreadContext', () => import('../views/thread-context-component.ts').then(module => module.ThreadContext))
+const loadCloneDialog = () => import('@notrecode/workspace/clone-dialog')
+const loadAddMachineDialog = () => import('@notrecode/web-app/add-machine')
+const loadQueue = () => import('../views/queue-component.ts')
+const loadThreadContext = () => import('../views/thread-context-component.ts')
+const loadContextColumn = () => import('../views/context-column-component.ts')
+const CloneDialog = Component.lazy('CloneDialog', () => loadCloneDialog().then(module => module.CloneDialog))
+const AddMachineDialog = Component.lazy('AddMachineDialog', () => loadAddMachineDialog().then(module => module.AddMachineDialog))
+const Queue = Component.lazy('Queue', () => loadQueue().then(module => module.Queue))
+const ThreadContext = Component.lazy('ThreadContext', () => loadThreadContext().then(module => module.ThreadContext))
 
 const addFlow: AddFlowView = {
   clone: (h, input) => CloneDialog(h, input),
@@ -33,6 +38,9 @@ const addFlow: AddFlowView = {
 const threadViews: ThreadViews = {
   queue: (h, input) => Queue(h, input),
   context: (h, input) => ThreadContext(h, input),
+  prefetch: () => {
+    void Promise.all([loadQueue(), loadThreadContext(), loadContextColumn()].map(load => load().catch(() => undefined)))
+  },
 }
 
 const presence: PresenceReads = {

@@ -80,6 +80,8 @@ interface ContextAdd<M> {
 export interface ThreadViews {
   readonly queue: <M>(h: Html.H<M>, input: QueueAdd<M>) => View.Children<M>[number]
   readonly context: <M>(h: Html.H<M>, input: ContextAdd<M>) => View.Children<M>[number]
+  /** Starts loading the views' chunks on a thread row's intent, so the first open does not wait for them. */
+  readonly prefetch?: (() => void) | undefined
 }
 
 const missing: ThreadViews = {

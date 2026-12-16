@@ -48,6 +48,7 @@ import { RowUsage, rowCardLines } from './thread-row-card.ts'
 import { projectNames } from './project-names.ts'
 import { type ThreadSection, ThreadSections } from '../thread-sections.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { prefetchThreadPanel } from './thread-prefetch.ts'
 
 /** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-picker.ts').then(module => module.ProjectPicker))
@@ -870,6 +871,38 @@ export const SelectRenameTitle = Mount.make('ThreadRenameSelectAll', { args: {} 
       element.select()
     }
   }),
+)
+/** Starts the thread panel's chunks after the pointer or focus rests on a row, so the first open comes from cache. */
+const RowPrefetch = Mount.make('ThreadRowPrefetch', { args: { threadId: Schema.String } }, (node: Element, { threadId }) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      let timer: ReturnType<typeof globalThis.setTimeout> | undefined
+      const run = () => {
+        timer = undefined
+        prefetchThreadPanel(threadId)
+      }
+      const schedule = () => {
+        if (timer === undefined) timer = globalThis.setTimeout(run, 80)
+      }
+      const cancel = () => {
+        if (timer === undefined) return
+        globalThis.clearTimeout(timer)
+        timer = undefined
+      }
+      node.addEventListener('pointerenter', schedule)
+      node.addEventListener('focus', schedule)
+      node.addEventListener('pointerleave', cancel)
+      node.addEventListener('blur', cancel)
+      return () => {
+        cancel()
+        node.removeEventListener('pointerenter', schedule)
+        node.removeEventListener('focus', schedule)
+        node.removeEventListener('pointerleave', cancel)
+        node.removeEventListener('blur', cancel)
+      }
+    }),
+    cleanup => Effect.sync(cleanup),
+  ).pipe(Effect.andThen(Effect.never)),
 )
 const selectAllMount = SelectRenameTitle({}).pipe(Mount.map(() => Component.noop))
 
@@ -2783,6 +2816,8 @@ const makeThreadList = (compact: boolean) =>
             .ref(rowSelectRef(thread.id))
             .attr('tabindex', thread.id === rover ? '0' : '-1')
             .class(styles.select)
+            .onMount(RowPrefetch({ threadId: thread.id }))
+            .attr('data-tip', 'F2 to rename')
             .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
             .on('focus', ({ focusVisible }) => (focusVisible ? ThreadListMessage.PointedRow({ thread: thread.id }) : undefined))
             .on('blur', () => ThreadListMessage.LeftRow({ thread: thread.id }))

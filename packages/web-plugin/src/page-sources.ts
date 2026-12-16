@@ -46,6 +46,8 @@ export const pageSlots = {
   ordered: (slot: string, params: Readonly<Record<string, string>>) => slots.ordered(slot, params),
   /** Every item of the slot whether or not its `requires` is served (the declarations); `ordered` when the page names none. */
   declared: (slot: string, params: Readonly<Record<string, string>>): ReadonlyArray<SlotEntry> => (slots.declared ?? slots.ordered)(slot, params),
+  /** Starts loading one item's body: an intent prefetch, the same load its first draw would start. */
+  load: (slot: string, id: string) => slots.load(slot, id),
   version: () => slots.version(),
   provide: (next: SlotSource): void => {
     slots = next

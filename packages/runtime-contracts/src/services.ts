@@ -311,10 +311,12 @@ export class RuntimeServerAddress extends Context.Service<RuntimeServerAddress, 
 
 /**
  * What the hosting process says about its own lifetime: a one-shot `notre` command lives for one call, so a boot inside it
- * records durably and pumps nothing (`submitOnly`); a server, daemon or embedded kernel pumps and recovers. The CLI
- * provides it around a boot; the runtime hands it to every built-in's setup, which reads it instead of being swapped.
+ * records durably and pumps nothing (`submitOnly`); a server, daemon or embedded kernel pumps and recovers. `recoverRuns`
+ * says whether this boot owns run recovery of the home: only the recovery owner resumes a run whose driver went away, so
+ * another process never takes over or fails the runs of a live server. The CLI provides it around a boot; the runtime hands
+ * it to every built-in's setup, which reads it instead of being swapped.
  */
-export const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean }>('notrecode/runtime/HostLifetime', {
+export const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean; readonly recoverRuns?: boolean }>('notrecode/runtime/HostLifetime', {
   defaultValue: () => ({}),
 })
 

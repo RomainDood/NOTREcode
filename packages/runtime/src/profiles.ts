@@ -249,7 +249,7 @@ const withRuntimeServices = <R>(options: {
   readonly plugin: Plugin<R>
   readonly config: Effect.Effect<NotrecodeConfig>
   readonly profile: Effect.Effect<ResolvedProfile | null>
-  readonly lifetime: { readonly submitOnly?: boolean }
+  readonly lifetime: { readonly submitOnly?: boolean; readonly recoverRuns?: boolean }
 }): Plugin<R> => ({
   get id() {
     return options.plugin.id
@@ -331,7 +331,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         plugins: { ...file.plugins, load, sources: load === 'off' ? [] : sources },
       })
       const config = withOverrides(loaded, activeSources)
-      const lifetime = { submitOnly: (yield* HostLifetime).submitOnly ?? options.submitOnly ?? false }
+      const lifetime = {
+        submitOnly: (yield* HostLifetime).submitOnly ?? options.submitOnly ?? false,
+        recoverRuns: options.recoverRuns !== false && profile !== 'worker',
+      }
       // One entry per id: a host that lists the distribution's entries and then its own for an id replaces that entry.
       const distribution = yield* BootTrace.phase('distribution entries', distributionBuiltins({ home: paths.home }))
       const catalog = lastEntryPerId(options.builtins === undefined ? distribution : options.builtins(distribution))
@@ -794,7 +797,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         // After the first plugin load: runs pinned on hot plugins resume on the same plan identity. A profile that keeps
         // running also comes back to a run another process still leases, once the deadline that lease reported passes.
         const operations = yield* shape.operations
-        const recover = options.recoverRuns !== false && profile !== 'worker' && operations.some(operation => operation.id === runsRecover.id)
+        const recover = lifetime.recoverRuns && operations.some(operation => operation.id === runsRecover.id)
         const recovery = recover
           ? yield* bootRecovery({
               recover: shape

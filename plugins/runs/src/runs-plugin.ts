@@ -85,6 +85,7 @@ import { runsSimulate, simulateRuns } from './simulate.ts'
 import { statusLines } from './status-lines.ts'
 import { elsewherePanel, elsewhereStatusItem, runChip, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
 const StoredApproval = Schema.Union([Schema.Struct({ decision: ApprovalDecision }), Schema.Struct({ value: Schema.String })])
@@ -218,10 +219,6 @@ const redriveCapReason = (input: { readonly runId: string; readonly redrives: nu
 const pluginsGoneReason = (input: { readonly runId: string; readonly removed: ReadonlyArray<string> }) =>
   `stopped at a restart: ${input.removed.join(', ')} ${input.removed.length === 1 ? 'is' : 'are'} no longer loaded, so this server cannot continue it on the plugins it started on; run it again on the current plugins with \`notre runs retry ${input.runId} --re-pin\``
 
-/** What a run says when the process driving it ended without settling it: nothing will drive it again on its own. */
-const processEndedReason = (runId: string) =>
-  `its process ended while it was running, and nothing drives it any more; run it again with \`notre runs retry ${runId}\``
-
 /** What the stall watchdog records on a run nothing heard of for too long: its exclusive slot is freed either way. */
 const stalledReason = (runId: string, millis: number) =>
   `stalled: no heartbeat or progress for ${Math.round(millis / 60_000)} min while it stayed running, so its exclusive slot was freed; read it with \`notre runs show ${runId}\` and run it again with \`notre runs retry ${runId}\``
@@ -318,14 +315,16 @@ interface ProcessDrivers {
   /**
    * Runs a recovery pass left to another process's live lease, each with the instant the lapse sweep may settle it. The
    * recovery watch asks again at that lease's deadline and redrives the run (long jobs resume), so the sweep leaves it
-   * alone until then; a watch that stopped (a failed pass) never comes back, and the sweep fails the run after that.
+   * alone until then; a watch that stopped (a failed pass) never comes back, and the sweep resumes the run after that.
    * `rearmed`: the sweep saw the instant pass once and gave the watch one more grace from then, because a clock that
    * jumped (a host waking from sleep) wakes the sweep and the watch together.
    */
   readonly awaitingRecovery: Map<string, { readonly settleAfter: number; readonly rearmed: boolean }>
   /** Recovery passes in flight: a pass that drives long runs reaches a lease after its deadline, and still takes it. */
   recoveryPasses: number
-  /** The drive of each run this process drives now, ended by a force stop that took the run from it (`runs.cancel` `force`). */
+  /**
+   * The drive of each run this process drives now, ended by a force stop that took the run from it (`runs.cancel` `force`).
+   */
   readonly forceStops: Map<string, Deferred.Deferred<void>>
 }
 
@@ -378,6 +377,11 @@ const makeEngine = (options: {
   readonly stallAfterMillis: number | null
   /** Run records (`runs.record`): the plugin set at start and what each step recorded. */
   readonly records: boolean
+  /**
+   * Whether this boot owns run recovery of the home: only it resumes a run whose driver went away. Another process
+   * leaves such a run to the live server or the next boot instead of failing it.
+   */
+  readonly recoversRuns: boolean
   /**
    * Why the calling environment may not start a kind, or `undefined` when it may: checked again when a run is created
    * outside `runs.start` (`runs.fork`) and when a body starts a child, so neither is a way around the gate.
@@ -1222,7 +1226,7 @@ const makeEngine = (options: {
           yield* PubSub.publish(wake, undefined)
           return summary(row)
         }
-        return Option.getOrElse(yield* settleDriverless(runId, { failRunning: false }), () => summary(row))
+        return Option.getOrElse(yield* settleDriverless(runId), () => summary(row))
       }
       if (view.state === 'waitingApproval' && view.pendingApproval?.live === true) {
         // The drive that asked still holds the run and reads the answer itself: driving it again would start a second
@@ -1238,10 +1242,9 @@ const makeEngine = (options: {
 
   /**
    * A `running` run no drive holds (its process ended): claims it if no live lease or driver here has it, and applies
-   * its pending signals without driving the body, so a cancel settles it. `failRunning` fails one still running after
-   * that, with the way to run it again. `None` when a live driver holds it.
+   * its pending signals without driving the body, so a cancel settles it. `None` when a live driver holds it.
    */
-  const settleDriverless = (runId: string, request: { readonly failRunning: boolean }) =>
+  const settleDriverless = (runId: string) =>
     exclusiveIfFree(
       runId,
       Effect.gen(function* () {
@@ -1253,7 +1256,6 @@ const makeEngine = (options: {
         const row = yield* load(runId)
         const cursor = makeCursor(row, epoch, kernel)
         yield* cursor.drain
-        if (request.failRunning && cursor.view().state === 'running') yield* cursor.transition({ type: 'fail', reason: processEndedReason(runId) })
         const settled = yield* load(runId)
         yield* afterSettled(settled, epoch, pinOf(row))
         yield* settlePin(settled)
@@ -1988,12 +1990,14 @@ const makeEngine = (options: {
   }
 
   /**
-   * A run whose driving process ended while this one runs: its lease lapsed after this process booted, so no boot
-   * recovery will see it. It fails with the way to run it again instead of claiming `running` forever.
+   * A run whose driving process ended while this one runs: its lease lapsed after this process booted, or its drive
+   * released the lease without settling it, so no boot recovery saw it. A runtime that owns recovery resumes it (the
+   * recovery watch's leases first, once their deadline and grace passed); any other leaves it to the live server or the
+   * next boot instead of failing it.
    */
   const settleLapsed = (now: number) =>
     Effect.gen(function* () {
-      if (options.drivers.handingOver) return
+      if (!options.recoversRuns || options.drivers.handingOver) return
       const lapsed = yield* journal.lapsedRuns({ since: options.drivers.bootedAt ?? now, at: now, limit: 100 })
       const leftToRecovery = (runId: string) => {
         const awaiting = options.drivers.awaitingRecovery.get(runId)
@@ -2007,12 +2011,13 @@ const makeEngine = (options: {
         return false
       }
       yield* Effect.forEach(
-        lapsed.filter(({ run_id: runId }) => !leftToRecovery(runId)),
-        ({ run_id: runId }) =>
-          settleDriverless(runId, { failRunning: true }).pipe(
-            Effect.withSpan('run settle lapsed', { attributes: { runId } }),
-            Effect.catchCause(cause =>
-              Effect.logWarning(`run ${runId} lost its process but could not be settled; cancel it with \`notre runs cancel ${runId}\``, cause),
+        lapsed.filter(row => !leftToRecovery(row.run_id)),
+        row =>
+          Effect.forkScoped(
+            resumeStranded(row).pipe(
+              Effect.catchCause(cause =>
+                Effect.logWarning(`run ${row.run_id} lost its driver and could not be resumed; run it again with \`notre runs resume ${row.run_id}\``, cause),
+              ),
             ),
           ),
         { concurrency: 8, discard: true },
@@ -2333,6 +2338,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const timers = yield* PubSub.sliding<void>(1)
       const drivers = driversOf(yield* SqlClient.SqlClient)
       drivers.bootedAt ??= yield* Clock.currentTimeMillis
+      const recoversRuns = (yield* HostLifetime).recoverRuns !== false
       /**
        * Why this caller may not start `kind`, or `undefined` when it may. A caller that reached this kernel through a
        * server starts a kind only when its grant covers that kind's declared start operation: `runs.start` (and
@@ -2484,6 +2490,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         maxRedrives: options.maxRedrives ?? defaultMaxRedrives,
         stallAfterMillis: options.stallAfterMillis ?? null,
         records: options.records ?? true,
+        recoversRuns,
         startRefusal,
       })
       // The timer fiber lives as long as this generation; it reaches the kernel once it is live.

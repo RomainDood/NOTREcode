@@ -505,14 +505,14 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
       ),
 
     /**
-     * Running runs whose drive's lease lapsed in `(since, at]`: their process ended after `since` without settling them.
-     * One that lapsed earlier is boot recovery's; a released lease (`owner` NULL) is a handover or a clean stop.
+     * Running runs whose driver is gone: its lease lapsed in `(since, at]`, or it released its lease without settling
+     * (a process that stopped while running). A live lease is never listed.
      */
     lapsedRuns: (options: { readonly since: number; readonly at: number; readonly limit: number }) =>
       query('lapsedRuns')(
         Effect.flatMap(
-          sql`SELECT run_id FROM runs WHERE state = 'running' AND owner IS NOT NULL AND lease_until > ${options.since} AND lease_until <= ${options.at} ORDER BY run_id LIMIT ${options.limit}`,
-          decodeRunIds,
+          sql`SELECT * FROM runs WHERE state = 'running' AND (owner IS NULL OR lease_until IS NULL OR (lease_until > ${options.since} AND lease_until <= ${options.at})) ORDER BY run_id LIMIT ${options.limit}`,
+          decodeRuns,
         ),
       ),
 

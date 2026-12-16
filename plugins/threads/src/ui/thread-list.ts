@@ -946,6 +946,8 @@ const selectBase = {
   fontSize: 'md',
   textAlign: 'left',
   cursor: 'pointer',
+  // Keyboard focus stays visible on the row's one Tab stop (owner 2026-12-16): a 2 px ring inside the row.
+  _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
   phone: { minHeight: '44px' },
 } as const
 
@@ -2808,9 +2810,15 @@ const makeThreadList = (compact: boolean) =>
               'keydown',
               ({ key, meta, ctrl, alt, shift }) =>
                 closesOnEscape(thread.id, key) ??
+                (key === 'Enter' && (meta || ctrl)
+                  ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true, focus: true })
+                  : key === 'Enter'
+                    ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false, focus: true })
+                    : undefined) ??
                 (key === 'F2' ? ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }) : undefined) ??
-                (key === 'Enter' && (meta || ctrl) ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined) ??
-                (meta || ctrl || alt || shift ? undefined : (cursorMove(thread.id, key) ?? rowKey(thread, model.facts[thread.id], key))),
+                (meta || ctrl || alt || shift
+                  ? undefined
+                  : (treeMove(thread, key) ?? cursorMove(thread.id, key) ?? rowKey(thread, model.facts[thread.id], key))),
               { preventDefault: true },
             )
             .children(
@@ -2979,9 +2987,16 @@ const makeThreadList = (compact: boolean) =>
               .attr('tabindex', hit.thread.id === rover ? '0' : '-1')
               .class(styles.hitSelect)
               .on('click', ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false }))
-              .on('keydown', ({ key, meta, ctrl, alt, shift }) => (meta || ctrl || alt || shift ? undefined : cursorMove(hit.thread.id, key)), {
-                preventDefault: true,
-              })
+              .on(
+                'keydown',
+                ({ key, meta, ctrl, alt, shift }) =>
+                  key === 'Enter'
+                    ? ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: meta || ctrl, focus: true })
+                    : meta || ctrl || alt || shift
+                      ? undefined
+                      : cursorMove(hit.thread.id, key),
+                { preventDefault: true },
+              )
               .children(
                 h.span.class(styles.hitTitleRow).children(
                   h.span.class(classes(styles.title, truncate)).children(hit.thread.title),
@@ -3296,6 +3311,21 @@ const makeThreadList = (compact: boolean) =>
       // The dock's list is what Alt+↑/↓ walk (`page.thread.next`); the phone landing's short list is not.
       if (!model.compact) threadOrderChannel.publish(order)
       const rover = rovingRow(order, model.cursor, model.activeThreadId)
+      /** Right expands a row's subagent threads (then steps into the first), Left folds them or goes back to the parent. */
+      const treeMove = (thread: Thread, key: string) => {
+        if (key !== 'ArrowRight' && key !== 'ArrowLeft') return undefined
+        const children = nestedOf(thread.id)
+        const expanded = model.expandedParents.includes(thread.id)
+        if (key === 'ArrowRight') {
+          if (children.length === 0) return undefined
+          if (!expanded) return ThreadListMessage.ToggledChildren({ threadId: thread.id })
+          const first = children[0]?.id
+          return first !== undefined && order.includes(first) ? ThreadListMessage.MovedCursor({ threadId: first }) : undefined
+        }
+        if (expanded && children.length > 0) return ThreadListMessage.ToggledChildren({ threadId: thread.id })
+        const parent = model.facts[thread.id]?.parent ?? null
+        return parent !== null && order.includes(parent) ? ThreadListMessage.MovedCursor({ threadId: parent }) : undefined
+      }
       const cursorMove = (threadId: string, key: string) => {
         const target = cursorTarget(order, threadId, key)
         return target === undefined || target === threadId ? undefined : ThreadListMessage.MovedCursor({ threadId: target })
@@ -3326,25 +3356,26 @@ const makeThreadList = (compact: boolean) =>
                 .attr('aria-label', 'Search results')
                 .children(...model.hits.map(hitRow))
         const stateUnread = model.group === 'state' && !model.factsRead && listed.sections.length === 0
+        const sectionItems = () => {
+          if (stateUnread)
+            return [
+              // The facts are not read yet: a quiet skeleton holds the sections' place (S2/S3), never "Loading…"
+              // beside a row that may be waiting on the person.
+              h.li
+                .key('threads-facts-loading')
+                .children(PanelParts.loading(h, { label: 'Reading what each thread is doing', rows: 3, marker: 'data-threads-loading' })),
+            ]
+          if (model.group === 'state') return listed.sections.map(entry => stateSection(entry.section, entry.inside, entry.count))
+          if (model.group === 'none') return inOrder(listed.flat).flatMap(withChildren)
+          return listed.groups.map(group => (model.group === 'host' ? hostSection(group) : projectSection(group)))
+        }
         return h.ul
           .attr('id', 'threads')
           .class(styles.groups)
           .attr('role', 'list')
           .attr('aria-label', 'Threads')
           .children(
-            ...(stateUnread
-              ? [
-                  // The facts are not read yet: a quiet skeleton holds the sections' place (S2/S3), never "Loading…"
-                  // beside a row that may be waiting on the person.
-                  h.li
-                    .key('threads-facts-loading')
-                    .children(PanelParts.loading(h, { label: 'Reading what each thread is doing', rows: 3, marker: 'data-threads-loading' })),
-                ]
-              : model.group === 'state'
-                ? listed.sections.map(entry => stateSection(entry.section, entry.inside, entry.count))
-                : model.group === 'none'
-                  ? inOrder(listed.flat).flatMap(withChildren)
-                  : listed.groups.map(group => (model.group === 'host' ? hostSection(group) : projectSection(group)))),
+            ...sectionItems(),
             ...listed.extras.map(extra => extraGroup(extra.key, extra.title, extra.threads)),
             ...(model.next === null || stateUnread
               ? []

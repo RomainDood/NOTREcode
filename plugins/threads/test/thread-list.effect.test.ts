@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { Thread } from '../src/contracts.ts'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { HtmlCommand } from '@effect/ui/html'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
@@ -1270,6 +1271,50 @@ describe("a row's menu lists the plugins' entries", () => {
         IslandEvents.RunCommand({ command: 'share.thread', input: { threadId: 'a' } }),
       )
     }).pipe(Effect.scoped),
+  )
+})
+
+describe('the thread list keyboard walk', () => {
+  // Owner 2026-12-16: Arrow up/down moves between rows including subagent rows, Enter opens the row, Right/Left expand and
+  // collapse, and focus is visible.
+  it.effect('scene: Right expands a row’s subagent threads and arrows walk into them, Left folds them, Enter opens the row', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3), thread('sub', 2)])
+      s.subscription(
+        Subscription.keyOf('facts', ['lead,sub', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+            { ...fact('sub', false), parent: 'lead' },
+          ],
+        }),
+      )
+      const settleMove = () => s.expectHas(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true }).resolve(HtmlCommand.ScrollIntoView, { found: true })
+      s.expect(Locator.attr('data-thread', 'sub')).toBeAbsent()
+      s.keydown(Locator.attr('id', 'select-lead'), 'ArrowRight').resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'sub')).toExist()
+      s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'true')
+      // Right again steps into the first subagent row, whose button takes the row tab stop.
+      s.keydown(Locator.attr('id', 'select-lead'), 'ArrowRight')
+      settleMove()
+      s.expect(Locator.attr('id', 'select-sub')).toHaveAttribute('tabindex', '0')
+      // Down and up walk between the subagent row and its parent.
+      s.keydown(Locator.attr('id', 'select-sub'), 'ArrowUp')
+      settleMove()
+      s.expect(Locator.attr('id', 'select-lead')).toHaveAttribute('tabindex', '0')
+      s.keydown(Locator.attr('id', 'select-lead'), 'ArrowDown')
+      settleMove()
+      s.expect(Locator.attr('id', 'select-sub')).toHaveAttribute('tabindex', '0')
+      // Left from a subagent row goes back to its parent; Left on the parent folds it again.
+      s.keydown(Locator.attr('id', 'select-sub'), 'ArrowLeft')
+      settleMove()
+      s.expect(Locator.attr('id', 'select-lead')).toHaveAttribute('tabindex', '0')
+      s.keydown(Locator.attr('id', 'select-lead'), 'ArrowLeft').resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'sub')).toBeAbsent()
+      s.keydown(Locator.attr('id', 'select-lead'), 'Enter').emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'lead', title: 'lead', focus: true } }),
+      )
+    }),
   )
 })
 

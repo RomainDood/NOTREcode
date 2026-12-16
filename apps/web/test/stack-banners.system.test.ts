@@ -14,8 +14,8 @@ import { openSession, pairedTools, platform, seeAttached, seeText, seeVisible, t
  *
  * 1. processes' row: Working, the command line, a duration that grows; unfolded, the output as it is written, Started by
  *    this thread, and Stop, which stops the process;
- * 2. delegation's line: "1 subagent ↗" (subagents round 7: each child's title, state and Open live in one list, never
- *    repeated in the stack); delegated outside a turn, it opens the Subagents panel, whose Open shows the child's thread.
+ * 2. delegation's line: "1 subagent ↗" (subagents round 7; owner 2026-12-16: the line expands the thread's subagents in
+ *    place, active first, each row opening its own thread — never the separate Subagents page).
  *
  * Screenshots under `apps/web/artifacts/stack-banners/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -236,12 +236,13 @@ describe("web: DSH's process and subagent rows above the composer", () => {
             const listed = yield* decode(Listed, yield* call('processes.list', { thread }))
             assert.strictEqual(listed.find(each => each.name === processName)?.status, 'stopped')
 
-            // The subagent line opens the Subagents panel (no turn delegated it); its Open shows the child's thread.
+            // The subagent line expands the thread's subagents in place (no Subagents page); its row's ↗ opens the child's thread.
             yield* Effect.promise(() => page.locator(subagentRow).click())
-            const childRow = `#subagents-panel [data-child="${child.runId}"]`
+            const inline = `${panel} [data-part="subagent-inline"]`
+            const childRow = `${inline} [data-subagent="${child.runId}"]`
             yield* seeText(page, childRow, childTitle)
             yield* paths.shoot(page, 'stack-banners/desktop-03-subagents.png')
-            yield* Effect.promise(() => page.locator(`${childRow} [data-child-open]`).click())
+            yield* Effect.promise(() => page.locator(`${childRow} [data-part="subagent-open"]`).click())
             yield* seeText(page, `[data-thread-panel="${child.threadId}"]`, latest)
             yield* paths.shoot(page, 'stack-banners/desktop-04-child.png')
             yield* fs.writeFileString(gate, 'released')

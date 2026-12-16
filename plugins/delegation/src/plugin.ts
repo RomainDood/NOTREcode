@@ -969,6 +969,34 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           Effect.withSpan('running subagents read', { attributes: { threads: input.threads.length } }),
         )
 
+      /** How many settled subagents a thread's card and expanded list keep: the recent ones, never a whole history. */
+      const recentSettled = 25
+      /**
+       * One thread's subagents for its card and its expanded list: the ones still working first (in start order), then
+       * the recent settled ones, newest end first. Its recent turns' children (delegations and a CLI's own subagents)
+       * and the delegations made outside any turn are gathered once and deduplicated by id.
+       */
+      const threadSubagents = (threadId: string) =>
+        Effect.gen(function* () {
+          const recent = yield* recentTurnsOf(threadId)
+          const perTurn = yield* Effect.forEach(recent, turn => turnChildren({ threadId, runId: turn.runId }), { concurrency: 2 })
+          const outside = (yield* byParent(threadId)).filter(row => row.parent_run === null)
+          const views = yield* Effect.cached(toolViews)
+          const outsideRows = yield* Effect.forEach(outside.slice(-recentSettled), row => childRow({ row, parent: null, depth: 0, views }), {
+            concurrency: 4,
+          })
+          const byId = new Map<string, TurnChild>()
+          for (const child of [...perTurn.flat(), ...outsideRows]) if (!byId.has(child.id)) byId.set(child.id, child)
+          const all = [...byId.values()]
+          const active = all.filter(child => child.state === 'running').toSorted((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
+          const settled = all
+            .filter(child => child.state !== 'running')
+            .toSorted((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt) || a.id.localeCompare(b.id))
+            .slice(0, recentSettled)
+
+          return { active, settled }
+        })
+
       /**
        * The subagent calls of a thread's newest 1 000 messages, as their timeline rows read them: an older call's row keeps
        * its title and reads no state, as a page that loaded that far back is rare and a read of the whole history is not.
@@ -1005,21 +1033,30 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(delegationThreadSubagents).impl({
           name: 'threads',
           run: input =>
-            Effect.map(running({ threads: [input.threadId] }), answer => {
-              const children = (answer[0]?.children ?? []).toSorted(
-                (a, b) => Number(b.state === 'running') - Number(a.state === 'running') || a.startedAt - b.startedAt,
-              )
-              const rows = children.map(child => ({
-                ...child,
-                openKind: 'thread' as const,
-                openThreadId: child.threadId ?? input.threadId,
-                mark: child.state === 'running' ? ('running' as const) : child.state === 'failed' ? ('failed' as const) : ('passed' as const),
-                modelName: child.model === null ? null : child.model.slice(child.model.lastIndexOf('/') + 1),
-                since: child.state === 'running' ? child.startedAt : null,
-              }))
-              const runningCount = rows.filter(row => row.mark === 'running').length
-              return { rows, count: rows.length, running: runningCount, runningText: runningCount === 0 ? '' : `${String(runningCount)} running` }
-            }),
+            threadSubagents(input.threadId).pipe(
+              Effect.mapError(error => (error._tag === 'DelegationFailure' ? error : failure('reading the running turns')(error))),
+              Effect.map(({ active, settled }) => {
+                const listed = (child: TurnChild) => ({
+                  ...child,
+                  openKind: 'thread' as const,
+                  openThreadId: child.threadId ?? input.threadId,
+                  mark: child.state === 'running' ? ('running' as const) : child.state === 'failed' ? ('failed' as const) : ('passed' as const),
+                  modelName: child.model === null ? null : child.model.slice(child.model.lastIndexOf('/') + 1),
+                  since: child.state === 'running' ? child.startedAt : null,
+                })
+                const rows = [...active, ...settled].map(listed)
+                const runningCount = active.length
+                const finished = settled.length
+                return {
+                  rows,
+                  count: rows.length,
+                  running: runningCount,
+                  finished,
+                  runningText: runningCount === 0 ? '' : `${String(runningCount)} running`,
+                  finishedText: finished === 0 ? '' : `${String(finished)} finished`,
+                }
+              }),
+            ),
         }),
         contribute(delegationThreadBackgroundJobs).impl({
           name: 'threads',

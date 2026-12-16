@@ -743,7 +743,7 @@ describe('the subagents of each running turn', () => {
                 ['Map the plugin', 'running', 'thread', 'haiku'],
               ],
             )
-            assert.deepInclude(column, { count: 2, running: 2, runningText: '2 running' })
+            assert.deepInclude(column, { count: 2, running: 2, finished: 0, runningText: '2 running', finishedText: '' })
 
             yield* Deferred.succeed(released, undefined)
             yield* kernel.stream(runsWatch, { runId: turn.runId }).pipe(
@@ -851,7 +851,11 @@ describe('the CLI subagents of a stopped turn', () => {
               Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'cancelled'),
               Stream.runHead,
             )
-            assert.deepStrictEqual(yield* markOf, [], 'nothing is left to report it: the column no longer lists it as running')
+            assert.deepStrictEqual(
+              yield* markOf,
+              [['failed', 'Cancelled']],
+              'a settled subagent is listed as failed, never as running (owner 2026-12-16: the card keeps the finished count)',
+            )
             const rows = yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: turn.runId })
             assert.deepStrictEqual(
               rows.filter(row => row.callId === 'cli-bg').map(row => [row.state, row.result]),

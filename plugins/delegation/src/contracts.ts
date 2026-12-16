@@ -250,8 +250,8 @@ export const delegationRunning = defineOperation({
   error: DelegationError,
 })
 
-/** One subagent as the context column's Subagents card lists it: the row, plus what a press opens and what it reads as. */
-const ThreadSubagent = Schema.Struct({
+/** One subagent as the context column's Subagents card and the composer's expanded list read it: the row, plus what a press opens and what it reads as. */
+export const ThreadSubagent = Schema.Struct({
   ...TurnChild.fields,
   /** The panel a press opens: its own thread (a delegation's, or the one a CLI subagent is mirrored into), as any thread. */
   openKind: Schema.Literal('thread'),
@@ -263,19 +263,23 @@ const ThreadSubagent = Schema.Struct({
   /** When it started while it runs (a live timer), null once settled. */
   since: Schema.NullOr(Schema.Number),
 })
+export type ThreadSubagent = typeof ThreadSubagent.Type
 
 export const delegationThreadSubagents = defineOperation({
   id: 'delegation.threadSubagents',
   kind: 'query',
   description:
-    "One thread's subagents for its context column: its running turn's, and the ones its recent turns started that still run (as `delegation.running`), running first, each with the panel a press opens and its state as a mark. Read-only.",
-  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'The thread the column shows.' }) }),
+    "One thread's subagents for its context card: the ones still working first, then the recent settled ones (its recent turns' subagents and its delegations made outside a turn), each with the panel a press opens and its state as a mark, and how many are running and finished. Read-only.",
+  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'The thread the card shows.' }) }),
   output: Schema.Struct({
     rows: Schema.Array(ThreadSubagent),
     count: Schema.Int,
     running: Schema.Int,
+    finished: Schema.Int,
     /** `2 running`, or `''` when none runs, so the card's summary says it only then. */
     runningText: Schema.String,
+    /** `3 finished`, or `''` when none settled recently. */
+    finishedText: Schema.String,
   }),
   error: DelegationError,
 })

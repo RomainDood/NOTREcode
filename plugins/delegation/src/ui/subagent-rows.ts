@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { TextKit } from '@notrecode/runtime-contracts/text'
+import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { RunStates, runsGet } from '@notrecode/runs/contracts'
 import { messagesWatch } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -9,8 +9,9 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { stackCard, stackIcons, stackRow } from '@notrecode/web-plugin/stack-card'
-import { Effect, Queue, Schema, Stream } from 'effect'
-import { delegationActivity, delegationTurnChildren } from '../contracts.ts'
+import { Clock, Effect, Queue, Schema, Stream } from 'effect'
+import { delegationActivity, delegationThreadSubagents, delegationTurnChildren, ThreadSubagent } from '../contracts.ts'
+import { SubagentList } from './subagent-list.ts'
 
 /**
  * The composer stack's word on the thread's working subagents (owner round 6, r6-img4/5, folded to a link in the
@@ -46,11 +47,25 @@ const none: Link = { runId: null, total: 0, running: 0, waiting: false, covered:
 
 export const SubagentRowsMessage = UiSchema.TaggedEnum({
   /** `inline`: drawn on the Working line of the turn it counts, not as the dock's own line. */
-  Loaded: { threadId: Schema.String, link: Link, inline: Schema.Boolean },
+  Loaded: {
+    threadId: Schema.String,
+    link: Link,
+    inline: Schema.Boolean,
+    rows: Schema.Array(ThreadSubagent),
+    finished: Schema.Number,
+    now: Schema.Number,
+  },
   Failed: { message: Schema.String },
   Refresh: {},
-  /** The line pressed: the turn's list scrolled into view, or the Subagents panel when no turn holds them. */
+  Ticked: { now: Schema.Number },
+  /** The line pressed: on the Working line the turn's list scrolls into view; the dock's line expands in place. */
   Pressed: {},
+  /** The expanded list's Show more. */
+  ShownMore: {},
+  /** A subagent's ↗: its thread in a tab. */
+  OpenedThread: { threadId: Schema.String },
+  /** A CLI subagent's ↗: the call that started it, revealed in the thread. */
+  RevealedCall: { callId: Schema.String },
   /** The turn's list came into the timeline's view, or left it: the line hides while the list says it all. */
   ListSeen: { shown: Schema.Boolean },
 })
@@ -85,12 +100,23 @@ export class LoadSubagentRows extends Command.Service<LoadSubagentRows>()('subag
         return yield* counted(runId, waiting, yield* stillRuns(runId))
       })
       const read = turn === '' ? docked : counted(turn, false, false)
+      const listed = (threadId: string) =>
+        client.invoke(delegationThreadSubagents, { threadId }).pipe(
+          Effect.map(answer => ({ rows: answer.rows, finished: answer.finished })),
+          Effect.orElseSucceed(() => ({ rows: [] as ReadonlyArray<ThreadSubagent>, finished: 0 })),
+        )
+      const load = Effect.gen(function* () {
+        const link = yield* read
+        const list = yield* listed(threadId)
+        const now = yield* Clock.currentTimeMillis
+        return { link, ...list, now }
+      })
       return () =>
         threadId === ''
-          ? Effect.succeed(SubagentRowsMessage.Loaded({ threadId, link: none, inline: turn !== '' }))
-          : read.pipe(
+          ? Effect.succeed(SubagentRowsMessage.Loaded({ threadId, link: none, inline: turn !== '', rows: [], finished: 0, now: 0 }))
+          : load.pipe(
               Effect.match({
-                onSuccess: link => SubagentRowsMessage.Loaded({ threadId, link, inline: turn !== '' }),
+                onSuccess: ({ link, rows, finished, now }) => SubagentRowsMessage.Loaded({ threadId, link, inline: turn !== '', rows, finished, now }),
                 onFailure: error => SubagentRowsMessage.Failed({ message: `The thread's subagents could not be read: ${describeError(error)}` }),
               }),
             )
@@ -162,6 +188,10 @@ const listInView = (runId: string) =>
   )
 
 const polls = Stream.tick('2 seconds').pipe(Stream.map(() => SubagentRowsMessage.Refresh()))
+const ticks = wallSeconds.pipe(Stream.map(now => SubagentRowsMessage.Ticked({ now })))
+
+/** How many rows the expanded list shows before "Show more": the active ones and the newest settled ones. */
+const recentShown = 5
 
 /**
  * "3 subagents": a plain way to the turn's list, which alone says which run (subagents round 7: a second running count
@@ -186,6 +216,7 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    '&[aria-expanded="true"] > [data-part="subagent-chevron"]': { transform: 'rotate(90deg)' },
     phone: { minHeight: '44px' },
   }),
   words: css.class({ flex: 1, minWidth: 0, color: 'fg-muted' }),
@@ -211,7 +242,34 @@ const styles = {
     // The line's one separator, drawn, not said: its text and its name stay "3 subagents".
     '&::before': { content: '"·"', marginRight: 0.5, color: 'fg-subtle' },
   }),
-  icon: css.class({ width: '12px', height: '12px', color: 'fg-subtle' }),
+  icon: css.class({ width: '12px', height: '12px', color: 'fg-subtle', transitionProperty: 'transform', transitionDuration: 'fast' }),
+  listBody: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
+    paddingBlock: 0.25,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+  }),
+  showMore: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    minHeight: '28px',
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    touch: { minHeight: '44px' },
+    phone: { minHeight: '44px' },
+  }),
 }
 
 const Model = Schema.Struct({
@@ -221,22 +279,48 @@ const Model = Schema.Struct({
   inline: Schema.Boolean,
   /** The turn's own list is on screen: it says everything this line would. Null until the page first answered. */
   listShown: Schema.NullOr(Schema.Boolean),
+  /** The thread's subagents (active first, then recent settled ones): the dock's expanded list draws them. */
+  rows: Schema.Array(ThreadSubagent),
+  finished: Schema.Number,
+  /** The dock's line expanded its list in place. */
+  open: Schema.Boolean,
+  /** Show every row, not only the first `recentShown`. */
+  shownMore: Schema.Boolean,
+  now: Schema.Number,
 })
 
 const Def = Html.component({ name: 'SubagentRows', model: Model, message: SubagentRowsMessage, events: IslandEvents })
 
 export const SubagentRowsNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', link: none, error: '', inline: false, listShown: null }).run(LoadSubagentRows.make()),
+  init: $ =>
+    $.set({ threadId: '', link: none, error: '', inline: false, listShown: null, rows: [], finished: 0, open: false, shownMore: false, now: 0 }).run(
+      LoadSubagentRows.make(),
+    ),
   update: {
-    Loaded: ($, { threadId, link, inline }) =>
-      $.evolve({ threadId, link, inline, error: '', listShown: link.runId === $.model.link.runId ? $.model.listShown : null }),
+    Loaded: ($, { threadId, link, inline, rows, finished, now }) =>
+      $.evolve({
+        threadId,
+        link,
+        inline,
+        rows: [...rows],
+        finished,
+        now,
+        error: '',
+        listShown: link.runId === $.model.link.runId ? $.model.listShown : null,
+      }),
     Failed: ($, { message }) => $.evolve({ error: message }),
     Refresh: $ => $.run(LoadSubagentRows.make()),
+    Ticked: ($, { now }) => $.evolve({ now }),
+    ShownMore: $ => $.evolve({ shownMore: true }),
+    OpenedThread: ($, { threadId }) => $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId } })),
+    RevealedCall: ($, { callId }) => $.emit(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId } })),
     ListSeen: ($, { shown }) => $.evolve({ listShown: shown }),
+    // On the Working line the turn's list is already in the thread, so the link scrolls to it; the dock's own line has
+    // no list in the thread to jump to, so it opens that same list in place (owner 2026-12-16: never a separate page).
     Pressed: $ =>
-      $.model.link.runId === null
-        ? $.emit(IslandEvents.OpenPanel({ kind: 'subagents', params: { threadId: $.model.threadId } }))
-        : $.emit(IslandEvents.RunCommand({ command: 'timeline.turn.reveal', input: { runId: $.model.link.runId } })),
+      $.model.inline && $.model.link.runId !== null
+        ? $.emit(IslandEvents.RunCommand({ command: 'timeline.turn.reveal', input: { runId: $.model.link.runId } }))
+        : $.evolve({ open: !$.model.open }),
   },
   subscriptions: ({ model }) => {
     const working = model.link.running > 0
@@ -245,6 +329,7 @@ export const SubagentRowsNoDeps = Def.make({
       model.threadId === '' ? false : Subscription.make('thread', model.threadId, watchThread),
       working ? Subscription.make('poll', polls) : false,
       working && runId !== null ? Subscription.make('list', runId, listInView) : false,
+      model.open && model.rows.some(row => row.mark === 'running') ? Subscription.make('tick', 'clock', () => ticks) : false,
     ]
   },
   view: (h, model) => {
@@ -265,25 +350,52 @@ export const SubagentRowsNoDeps = Def.make({
               .children(h.span.children(linkLabel(model.link)), h.span.class(classes(stackIcons.external, styles.icon)).attr('aria-hidden', 'true')),
           model.error !== '' && h.span.class(inlineError).attr('role', 'alert').attr('data-subagent-rows-error', '').children(model.error),
         )
-    return h.div.attr('data-subagent-rows', String(model.link.running)).children(
-      working &&
-        h.div
-          .class(classes(stackCard, stackRow.card))
-          .attr('data-dock-approval', model.link.waiting ? '' : undefined)
-          .children(
-            h.button
-              .attr('type', 'button')
-              .class(classes(styles.link, phoneTargets))
-              .attr('data-subagent-link', model.link.runId ?? '')
-              .attr('aria-label', `${linkLabel(model.link)}: show them in the thread`)
-              .on('click', SubagentRowsMessage.Pressed())
-              .children(
-                h.span.class(styles.words).children(linkLabel(model.link)),
-                h.span.class(classes(stackIcons.external, styles.icon)).attr('aria-hidden', 'true'),
-              ),
-          ),
-      model.error !== '' && h.p.class(inlineError).attr('role', 'alert').attr('data-subagent-rows-error', '').children(model.error),
-    )
+    const visible = model.shownMore ? model.rows : model.rows.slice(0, recentShown)
+    const remaining = model.rows.length - visible.length
+    const rowPress = (row: ThreadSubagent) =>
+      row.threadId !== null
+        ? SubagentRowsMessage.OpenedThread({ threadId: row.threadId })
+        : row.callId !== null
+          ? SubagentRowsMessage.RevealedCall({ callId: row.callId })
+          : undefined
+    return h.div
+      .attr('data-subagent-rows', String(model.link.running))
+      .attr('data-subagent-rows-open', model.open ? 'true' : undefined)
+      .children(
+        working &&
+          h.div
+            .class(classes(stackCard, stackRow.card))
+            .attr('data-dock-approval', model.link.waiting ? '' : undefined)
+            .children(
+              h.button
+                .attr('type', 'button')
+                .class(classes(styles.link, phoneTargets))
+                .attr('data-subagent-link', model.link.runId ?? '')
+                .attr('aria-expanded', model.open ? 'true' : 'false')
+                .attr('aria-label', `${linkLabel(model.link)}: ${model.open ? 'fold the list' : 'show them here'}`)
+                .on('click', SubagentRowsMessage.Pressed())
+                .children(
+                  h.span.class(styles.words).children(linkLabel(model.link)),
+                  h.span.class(classes(stackIcons.chevron, styles.icon)).attr('data-part', 'subagent-chevron').attr('aria-hidden', 'true'),
+                ),
+              model.open &&
+                h.div
+                  .class(styles.listBody)
+                  .attr('data-part', 'subagent-inline')
+                  .children(
+                    visible.length > 0 && SubagentList(h, { rows: visible, now: model.now, onOpen: rowPress, label: 'Subagents of this thread' }),
+                    remaining > 0 &&
+                      h.button
+                        .attr('type', 'button')
+                        .class(styles.showMore)
+                        .attr('data-part', 'subagent-show-more')
+                        .attr('data-remaining', String(remaining))
+                        .on('click', SubagentRowsMessage.ShownMore())
+                        .children(`Show more`),
+                  ),
+            ),
+        model.error !== '' && h.p.class(inlineError).attr('role', 'alert').attr('data-subagent-rows-error', '').children(model.error),
+      )
   },
 })
 

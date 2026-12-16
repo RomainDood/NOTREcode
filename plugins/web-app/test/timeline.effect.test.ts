@@ -779,6 +779,31 @@ describe("a sent message's parts in one bubble (owner round 12, r12-img1)", () =
     }),
   )
 
+  // Owner 2026-12-16: a thread mirroring a CLI subagent runs no turn of its own (its Working row's `runId` is ''), yet its
+  // processes and subagents are live: the turn live view draws under its Working line too, told what the thread waits on.
+  it.effect('a thread mirroring a subagent draws the turn live view under its Working line', () =>
+    Effect.gen(function* () {
+      const before = slotSource()
+      const seen: Array<Readonly<Record<string, string>>> = []
+      pageSlots.provide({
+        ordered: (slot, params) => {
+          if (slot !== 'timeline.turn.live') return []
+          seen.push(params)
+          return [{ id: 'demo.work' }]
+        },
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const s = yield* opened('t-mirror', {
+        items: [{ _tag: 'Working', key: 'working', since: 42, thought: '', runId: '' }],
+      })
+      s.expect(Locator.inside(Locator.attr('data-part', 'working'), Locator.attr('data-slot-item', 'demo.work'))).toExist()
+      assert.deepInclude(seen, { threadId: 't1', runId: '', turn: 'running', since: '42' })
+    }).pipe(Effect.scoped),
+  )
+
   // Owner, 2026-12-15: an answer's `thread-<id>` in inline code was plain text. DSH reads a code span as a reference only
   // when it resolves (dshfiles chat `inline-references.tsx`): the thread's chip once its read found it, code before that
   // and when it found nothing; a span nobody resolves stays code.

@@ -883,8 +883,15 @@ const styles = {
     fontWeight: 'medium',
     '&::before, &::after': { content: '""', flex: 1, height: '1px', backgroundColor: 'accent' },
   }),
-  // DSH's working line: its word sweeps while the turn runs (a static tint under reduced motion).
-  working: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, margin: 0, color: 'fg-muted', fontSize: 'xs' }),
+  // DSH's working line: its word sweeps while the turn runs (a static tint under reduced motion). The turn live view's
+  // items flow on the same line when they fit (a thread's running processes, subagents, test runs), and a plugin's card
+  // list takes a line of its own under it.
+  working: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 1, minWidth: 0, margin: 0, color: 'fg-muted', fontSize: 'xs' }),
+  turnLive: css.class({
+    display: 'contents',
+    '& > [data-slot-item="agent-loop.turn-work"]': { display: 'contents' },
+    '& > [data-slot-item="delegation.turn.live"]': { flexBasis: '100%', minWidth: 0 },
+  }),
   workingLabel: css.class({ flex: 'none', color: 'fg' }),
   workingClock: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   workingThought: css.class({ minWidth: 0, color: 'fg-subtle', fontStyle: 'italic' }),
@@ -2204,18 +2211,18 @@ export const Timeline = TimelineDef.make({
             .children('Since you left'),
         ],
         Working: item => {
-          const live =
-            item.runId === ''
-              ? []
-              : slotItems(h, {
-                  slot: 'timeline.turn.live',
-                  // `turn: running` tells an item it draws under a turn still at work, not under one that ended.
-                  params: { threadId: facts.threadId, runId: item.runId, turn: 'running' },
-                  key: `live:${item.runId}`,
-                  onEmit: openedPanel,
-                })
+          const liveKey = `live:${item.runId === '' ? `since:${String(item.since)}` : item.runId}`
+          // A thread mirroring a CLI subagent runs no turn of its own (`runId` is ''), yet its work is live all the
+          // same: the turn live view draws under its Working line too.
+          const live = slotItems(h, {
+            slot: 'timeline.turn.live',
+            // `turn: running` tells an item it draws under a turn still at work, not under one that ended.
+            params: { threadId: facts.threadId, runId: item.runId, turn: 'running', since: String(item.since) },
+            key: liveKey,
+            onEmit: openedPanel,
+          })
           return [
-            h.p
+            h.div
               .key(item.key)
               .attr('id', id('thread-working'))
               .class(styles.working)
@@ -2225,17 +2232,17 @@ export const Timeline = TimelineDef.make({
                 h.span.class(styles.workingLabel).children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
                 h.span.class(styles.workingClock).children(item.since === 0 ? '' : `for ${TextKit.elapsed({ since: item.since, now: model.now })}`),
                 ...(item.thought === '' ? [] : [h.span.class(classes(styles.workingThought, truncate)).children(item.thought)]),
+                ...(live.length === 0
+                  ? []
+                  : [
+                      h.div
+                        .key(liveKey)
+                        .class(styles.turnLive)
+                        .attr('data-part', 'turn-live')
+                        .attr('data-turn-run', item.runId)
+                        .children(...live),
+                    ]),
               ),
-            ...(live.length === 0
-              ? []
-              : [
-                  h.div
-                    .key(`live:${item.runId}`)
-                    .class(styles.turnFooter)
-                    .attr('data-part', 'turn-live')
-                    .attr('data-turn-run', item.runId)
-                    .children(...live),
-                ]),
           ]
         },
         Fold: item => [

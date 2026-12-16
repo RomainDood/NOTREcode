@@ -168,6 +168,22 @@ export const liveWorkItem = {
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/live-work' },
 } satisfies UiContribution
 
+/**
+ * What the thread waits on, under its Working row (the turn's live view, `timeline.turn.live`): the running processes
+ * the thread owns, a host-attributed test runner or harness, background commands, running subagents and remote test
+ * runs, each with its clock and a press that opens it. The same island as the composer's Working row (`live-work.ts`),
+ * which branches on the slot's params: the timeline's `turn: running` picks the live list.
+ */
+export const turnWorkItem = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'timeline.turn.live',
+  id: 'agent-loop.turn-work',
+  rank: 50,
+  title: 'Running work',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/live-work' },
+} satisfies UiContribution
+
 /** The tool the turn runs now, beside the composer's model (DSH's order: more, the model, this, the context ring, Send). */
 export const runningToolItem = {
   _tag: 'SlotItem',

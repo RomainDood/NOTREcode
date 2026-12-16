@@ -141,7 +141,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     what: "Beside a message's Copy; an item marked `data-meta-pinned` keeps the row's actions visible without hover.",
   },
   { name: 'timeline.turn.footer', params: ['threadId', 'runId'], what: 'Under a finished turn.' },
-  { name: 'timeline.turn.live', params: ['threadId', 'runId', 'turn'], what: "Under a running turn's Working line." },
+  {
+    name: 'timeline.turn.live',
+    params: ['threadId', 'runId', 'turn', 'since'],
+    what: "Under a running turn's Working line, or a thread mirroring a CLI subagent: what the thread waits on.",
+  },
   { name: 'timeline.rail.meta', params: ['threadId', 'at'], what: "A turn rail mark's card, beside the turn's kind." },
   {
     name: 'markdown.inline:<scheme>',

@@ -123,6 +123,8 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'turn-summary.footer',
         'turn-summary.tool-meta',
         'agent-loop.context-updated',
+        // What the thread waits on, under its Working line (the turn's live view).
+        'agent-loop.turn-work',
         // The loop's context card.
         'context',
         // The Questions panel and the thread's Questions card (thread-questions, slice 3), the bare Ask row and its card.

@@ -11,6 +11,7 @@ import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notr
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, isAgentProgress } from '../contracts.ts'
+import { RunningWork } from './running-work.ts'
 
 /**
  * DSH's Working row above the composer, the top of its stack: while a turn runs, what it does now (the running tool call
@@ -19,6 +20,14 @@ import { agentEvents, isAgentProgress } from '../contracts.ts'
  * parked on a person), with the turn as its `runId` param; the line's other items (subagents) follow it. Drawn only
  * once the turn has made a tool call: before the first one the card holds no row, and the composer's running tool and
  * Stop already say the turn runs.
+ *
+ * The same island draws the turn's live view (`timeline.turn.live`): under the thread's Working row (or a thread
+ * mirroring a CLI subagent, which runs no turn of its own), the long-running things it waits on — processes the thread
+ * owns, a host-attributed test runner or harness, background commands, running subagents and remote test runs — each
+ * named with its clock and opening its own place (Processes, Host, the subagent's thread or call, Runs). The same rows
+ * sit inside the composer's Working card while a turn runs. Every fact is an operation's answer (`processes.list`,
+ * `host.processes`, `delegation.threadSubagents`, `delegation.threadBackgroundJobs`, `runs.list`), read on mount and
+ * every 2 s while the row works.
  */
 
 const StepStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
@@ -36,7 +45,12 @@ type Step = typeof Step.Type
 
 export const LiveWorkMessage = UiSchema.TaggedEnum({
   /** The slot item's params: the thread and the turn that works now. */
-  Placed: { threadId: Schema.String, runId: Schema.String },
+  Placed: {
+    threadId: Schema.String,
+    runId: Schema.String,
+    mode: Schema.optionalKey(Schema.Literals(['composer', 'live'])),
+    workingSince: Schema.optionalKey(Schema.Number),
+  },
   /** The running turn's start (`runs.get`), the clock its duration is measured from. */
   TurnStarted: { runId: Schema.String, startedAt: Schema.Number },
   Called: { runId: Schema.String, callId: Schema.String, tool: Schema.String, detail: Schema.String, at: Schema.Number },
@@ -44,18 +58,28 @@ export const LiveWorkMessage = UiSchema.TaggedEnum({
   Parked: { runId: Schema.String, callId: Schema.String },
   /** Once a second while the turn runs: the durations move. */
   Ticked: { now: Schema.Number },
+  /** What the thread waits on, read again on the poll: names and starts stay, the clocks read the page's tick. */
+  WorkLoaded: { items: Schema.Array(RunningWork.Item), now: Schema.Number },
   ToggledWorking: {},
   PressedRuns: {},
+  PressedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
+  PressedCommand: { command: Schema.String, input: Schema.Record(Schema.String, Schema.String) },
 })
 
 const LiveWorkModel = Schema.Struct({
   threadId: Schema.String,
   /** The turn the panel placed this row for; `''` until the params are read. */
   runId: Schema.String,
+  /** `live` is the timeline's turn live view under a Working line; `composer` is the Working card above the composer. */
+  mode: Schema.Literals(['composer', 'live']),
+  /** When the thread's current work started, the fallback start for a process with no recorded start of its own. */
+  workingSince: Schema.Number,
   /** The page's last tick: the durations are measured from it, so the view reads no clock. */
   now: Schema.Number,
   /** The running turn as this page saw it: its start and the tool calls so far. */
   turn: Schema.Struct({ runId: Schema.String, startedAt: Schema.Number, steps: Schema.Array(Step) }),
+  /** The long-running things the thread waits on, as its last read answered them. */
+  work: Schema.Array(RunningWork.Item),
   /** The Working row is unfolded into its steps. */
   working: Schema.Boolean,
 })
@@ -66,8 +90,17 @@ export class ReadPlace extends Command.Service<ReadPlace>()('agent-loop/live-wor
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+      const workingSince = Number(params.since ?? '')
 
-      return () => Effect.succeed(LiveWorkMessage.Placed({ threadId: params.threadId ?? '', runId: params.runId ?? '' }))
+      return () =>
+        Effect.succeed(
+          LiveWorkMessage.Placed({
+            threadId: params.threadId ?? '',
+            runId: params.runId ?? '',
+            mode: params['turn'] === 'running' ? 'live' : 'composer',
+            workingSince: Number.isFinite(workingSince) ? workingSince : 0,
+          }),
+        )
     }),
   )
 }
@@ -147,6 +180,74 @@ const readJournal = ([runId]: readonly [string]) =>
 
 const ticks = wallSeconds.pipe(Stream.map(now => LiveWorkMessage.Ticked({ now })))
 
+const activeRunStates = ['queued', 'running', 'waiting', 'waitingApproval', 'paused']
+
+interface WorkRead {
+  readonly threadId: string
+  readonly runId: string
+  readonly since: number
+  readonly surface: 'composer' | 'live'
+}
+
+/** One thread's running things from the operations that own them; a plugin that is off answers nothing, never an error. */
+const readWork = (client: KernelClient['Service'], input: WorkRead) =>
+  Effect.gen(function* () {
+    if (input.threadId === '') return { items: [], now: 0 }
+    const now = yield* Clock.currentTimeMillis
+    const call = <A>(operation: string, payload: Schema.Json, decode: (value: Schema.Json) => Option.Option<A>) =>
+      client.invokeById(operation, payload, { readOnly: true }).pipe(
+        Effect.map(raw => RunningWork.decoded(decode(raw))),
+        Effect.orElseSucceed(() => null),
+      )
+    const [processes, host, subagents, background, runs] = yield* Effect.all(
+      [
+        call('processes.list', { thread: input.threadId }, RunningWork.decodeProcesses).pipe(Effect.map(value => value ?? [])),
+        call('host.processes', { scope: 'notrecode', query: input.threadId, limit: 200 }, RunningWork.decodeHostProcesses).pipe(
+          Effect.map(value => value?.processes ?? []),
+        ),
+        call('delegation.threadSubagents', { threadId: input.threadId }, RunningWork.decodeSubagents).pipe(Effect.map(value => value?.rows ?? [])),
+        call('delegation.threadBackgroundJobs', { threadId: input.threadId }, RunningWork.decodeBackgroundJobs).pipe(Effect.map(value => value?.rows ?? [])),
+        call('runs.list', { threadId: input.threadId, states: activeRunStates, limit: 50 }, RunningWork.decodeRuns).pipe(Effect.map(value => value ?? [])),
+      ],
+      { concurrency: 'unbounded' },
+    )
+    return {
+      items: RunningWork.of({
+        threadId: input.threadId,
+        runId: input.runId,
+        since: input.since,
+        now,
+        surface: input.surface,
+        processes,
+        hostProcesses: host,
+        subagents,
+        backgroundJobs: background,
+        runs,
+      }),
+      now,
+    }
+  })
+
+const workWatch = ([threadId, runId, since, mode]: readonly [string, string, string, string]) => {
+  const parsed = Number(since)
+  const input: WorkRead = {
+    threadId,
+    runId,
+    since: Number.isFinite(parsed) ? parsed : 0,
+    surface: mode === 'live' ? 'live' : 'composer',
+  }
+  return Stream.unwrap(
+    KernelClient.use(client => {
+      const load = readWork(client, input).pipe(Effect.map(({ items, now }) => LiveWorkMessage.WorkLoaded({ items, now })))
+      const refreshed = Stream.tick('2 seconds').pipe(
+        Stream.drop(1),
+        Stream.mapEffect(() => load),
+      )
+      return Effect.succeed(Stream.concat(Stream.fromEffect(load), refreshed))
+    }),
+  ).pipe(Stream.catchCause(() => Stream.empty))
+}
+
 /** The call the turn is in now, else the last one it made; none before its first call. */
 const currentStep = (steps: ReadonlyArray<Step>): Step | undefined =>
   steps.findLast(step => step.status === 'running' || step.status === 'approval') ?? steps.at(-1)
@@ -169,6 +270,42 @@ const working = {
   stepTool: css.class({ flex: 'none', color: 'fg' }),
 }
 
+/** One running thing: its sweeping name, its clock and the arrow to where it opens; no spinner. */
+const workStyles = {
+  row: css.class({ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, rowGap: 0.25, minWidth: 0 }),
+  inline: css.class({
+    '&::before': { content: '"·"', marginRight: 0.5, color: 'fg-subtle' },
+  }),
+  line: css.class({ display: 'flex', flexWrap: 'wrap', minWidth: 0, paddingLeft: 5, paddingRight: 1, paddingBottom: 0.75 }),
+  item: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minWidth: 0,
+    minHeight: '28px',
+    paddingInline: 0.5,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _active: { backgroundColor: 'bg-active' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '&[data-work-kind="process"] [data-part="work-name"], &[data-work-kind="command"] [data-part="work-name"], &[data-work-kind="test"] [data-part="work-name"]':
+      {
+        fontFamily: 'mono',
+      },
+    touch: { minHeight: '44px' },
+    phone: { minHeight: '44px' },
+  }),
+  name: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  time: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  icon: css.class({ flex: 'none', width: '12px', height: '12px', color: 'fg-subtle' }),
+}
+
 const stepMarks = {
   running: css.class({
     flex: 'none',
@@ -189,22 +326,36 @@ const stepTime = (step: Step, now: number) => TextKit.duration({ millis: (step.e
 
 /** The Working row without its params read: a test places it with `Placed`. */
 export const LiveWorkNoDeps = LiveWorkDef.make({
-  init: $ => $.set({ threadId: '', runId: '', now: 0, turn: { runId: '', startedAt: 0, steps: [] }, working: false }).run(ReadPlace.make()),
+  init: $ =>
+    $.set({ threadId: '', runId: '', mode: 'composer', workingSince: 0, now: 0, turn: { runId: '', startedAt: 0, steps: [] }, work: [], working: false }).run(
+      ReadPlace.make(),
+    ),
   subscriptions: $ => {
+    const composer = $.model.mode === 'composer'
     const running = $.model.runId !== ''
     return [
-      $.model.threadId === '' ? false : Subscription.make('calls', [$.model.threadId] as const, watchCalls),
-      running ? Subscription.make('turn', [$.model.runId] as const, readTurn) : false,
-      running ? Subscription.make('journal', [$.model.runId] as const, readJournal) : false,
-      running ? Subscription.make('tick', ticks) : false,
+      $.model.threadId === '' || !composer ? false : Subscription.make('calls', [$.model.threadId] as const, watchCalls),
+      running && composer ? Subscription.make('turn', [$.model.runId] as const, readTurn) : false,
+      running && composer ? Subscription.make('journal', [$.model.runId] as const, readJournal) : false,
+      running || !composer ? Subscription.make('tick', ticks) : false,
+      $.model.threadId === '' || (composer && !running)
+        ? false
+        : Subscription.make('work', [$.model.threadId, $.model.runId, String($.model.workingSince), $.model.mode] as const, workWatch),
     ]
   },
   update: {
-    Placed: ($, { threadId, runId }) => $.evolve({ threadId, runId }),
+    Placed: ($, { threadId, runId, mode, workingSince }) =>
+      $.evolve({
+        threadId,
+        runId,
+        ...(mode === undefined ? {} : { mode }),
+        ...(workingSince === undefined ? {} : { workingSince }),
+      }),
     TurnStarted: ($, { runId, startedAt }) =>
       $.evolve({
         turn: runId === $.model.turn.runId ? { ...$.model.turn, startedAt } : { runId, startedAt, steps: [] },
         now: Math.max($.model.now, startedAt),
+        workingSince: $.model.workingSince === 0 ? startedAt : $.model.workingSince,
       }),
     Called: ($, step) => {
       const turn = step.runId === $.model.turn.runId ? $.model.turn : { runId: step.runId, startedAt: step.at, steps: [] }
@@ -229,15 +380,53 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
         ? $.evolve({ turn: { ...$.model.turn, steps: withStep($.model.turn.steps, callId, step => ({ ...step, status: 'approval' })) } })
         : $,
     Ticked: ($, { now }) => $.evolve({ now }),
+    WorkLoaded: ($, { items, now }) => $.evolve({ work: items, now: Math.max($.model.now, now) }),
     ToggledWorking: $ => $.evolve({ working: !$.model.working }),
     PressedRuns: $ => $.emit(IslandEvents.OpenPanel({ kind: 'runs', params: {} })),
+    PressedPanel: ($, { kind, params }) => $.emit(IslandEvents.OpenPanel({ kind, params })),
+    PressedCommand: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
   },
   view: (h, model) => {
+    if (model.mode === 'live') return workRow(h, model, true)
     const turn = model.turn.runId === model.runId ? model.turn : undefined
     // A card with no tool call yet holds only its word: the composer's own seat says the turn runs.
     return h.div.attr('data-part', 'live-work').children(model.runId !== '' && (turn?.steps.length ?? 0) > 0 && workingView(h, model))
   },
 })
+
+/**
+ * The long-running things the thread waits on, one button each: a still accent dot with its sweeping name (the running
+ * mark, no spinner), its whole-second clock, and the arrow to what a press opens. Nothing when none runs.
+ */
+const workRow = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkModel, inline: boolean) => {
+  if (model.work.length === 0) return h.span.attr('data-part', 'turn-work').attr('hidden', '')
+  return h.span
+    .class(inline ? classes(workStyles.row, workStyles.inline) : workStyles.row)
+    .attr('data-part', 'turn-work')
+    .children(
+      ...model.work.map(item =>
+        h.button
+          .key(item.id)
+          .attr('type', 'button')
+          .class(workStyles.item)
+          .attr('data-work-item', item.id)
+          .attr('data-work-kind', item.kind)
+          .attr('data-tip', item.detail === '' ? undefined : item.detail)
+          .attr('aria-label', `${item.name}, ${RunningWork.elapsed(item, model.now)}`)
+          .on(
+            'click',
+            item.open._tag === 'Panel'
+              ? LiveWorkMessage.PressedPanel({ kind: item.open.kind, params: item.open.params })
+              : LiveWorkMessage.PressedCommand({ command: item.open.command, input: item.open.input }),
+          )
+          .children(
+            h.span.class(classes(workStyles.name, textShimmer)).attr('data-part', 'work-name').attr('data-shimmer', '').children(item.name),
+            h.span.class(workStyles.time).attr('data-part', 'work-time').children(RunningWork.elapsed(item, model.now)),
+            h.span.class(classes(stackIcons.external, workStyles.icon)).attr('aria-hidden', 'true'),
+          ),
+      ),
+    )
+}
 
 /**
  * DSH's Working row: the fold, its sweeping word, what the turn does now (mono, cut to one line, whole on hover), how long the
@@ -282,6 +471,13 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .on('click', LiveWorkMessage.PressedRuns())
           .children(h.span.class(stackRow.openWords).children('Open in Runs'), h.span.class(stackIcons.external).attr('aria-hidden', 'true')),
       ),
+      model.work.length === 0
+        ? null
+        : h.div
+            .key('working-work')
+            .class(workStyles.line)
+            .attr('data-part', 'working-work')
+            .children(workRow(h, model, false)),
       model.working &&
         h.ol
           .class(working.steps)

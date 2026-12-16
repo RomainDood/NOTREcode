@@ -77,20 +77,27 @@ const sourcePages = (options: { readonly repo: string; readonly reference: Reado
         order: 0,
       },
       {
+        route: 'guides/channels',
+        title: 'Operations and channels',
+        source: 'docs/guide/channels.md',
+        markdown: yield* read('docs/guide/channels.md'),
+        order: 1,
+      },
+      {
         route: 'guides/plugin-author',
         title: 'Write a plugin',
         source: 'docs/guide/plugin-author.md',
         markdown: Site.expandIncludes(guideRaw, file => guideFiles.get(file)),
-        order: 1,
+        order: 2,
       },
-      { route: 'guides/docs', title: 'About these docs', source: 'docs/README.md', markdown: yield* read('docs/README.md'), order: 2 },
-      { route: 'guides/principles', title: 'Principles', source: 'PRINCIPLES.md', markdown: yield* read('PRINCIPLES.md'), order: 3 },
+      { route: 'guides/docs', title: 'About these docs', source: 'docs/README.md', markdown: yield* read('docs/README.md'), order: 3 },
+      { route: 'guides/principles', title: 'Principles', source: 'PRINCIPLES.md', markdown: yield* read('PRINCIPLES.md'), order: 4 },
       {
         route: 'guides/golden-rules',
         title: 'Golden rules',
         source: 'AGENTS.md',
         markdown: Site.goldenRules(yield* read('AGENTS.md')),
-        order: 4,
+        order: 5,
       },
       ...options.reference.flatMap(([file, markdown]): ReadonlyArray<SitePage> => {
         const known = titles.get(file)

@@ -218,13 +218,43 @@ const analyzeFile = (file: SourceFile): FileReport => {
       const operation = propertyValue(node, 'operation')
       if (operation === undefined) return
       const id = staticText(operation, constants)
-      const constName =
-        operation.type === 'MemberExpression' && !operation.computed && operation.object.type === 'Identifier' && operation.property.type === 'Identifier'
-          ? operation.property.name === 'id'
-            ? operation.object.name
-            : undefined
-          : undefined
+      let constName: string | undefined
+      if (operation.type === 'Identifier') constName = operation.name
+      else if (
+        operation.type === 'MemberExpression' &&
+        !operation.computed &&
+        operation.object.type === 'Identifier' &&
+        operation.property.type === 'Identifier' &&
+        operation.property.name === 'id'
+      )
+        constName = operation.object.name
       exposureEntries.push({ tag, id, constName })
+      if (tag === 'Tool' && !test) {
+        const omit = propertyValue(node, 'omit')
+        for (const item of omit?.type === 'ArrayExpression' ? omit.elements : []) {
+          if (item === null || item.type !== 'ObjectExpression') continue
+          const channel = staticText(propertyValue(item, 'channel'), constants)
+          const reason = staticText(propertyValue(item, 'reason'), constants)
+          if (channel !== 'cli' && channel !== 'mcp' && channel !== 'palette' && channel !== 'tools')
+            add({
+              rule: 'omit-channel',
+              severity: 'error',
+              line: at(item.start),
+              message: `${id ?? constName ?? 'a tool'} omits an unknown channel: ${channel ?? '(dynamic)'}`,
+              fix: 'name one of cli, mcp, palette or tools',
+              principle: 'Golden rule 3 (every channel)',
+            })
+          if (reason === undefined || reason.trim().length < 8)
+            add({
+              rule: 'omit-reason',
+              severity: 'error',
+              line: at(item.start),
+              message: `${id ?? constName ?? 'a tool'} omits the ${channel ?? '?'} channel without a reason`,
+              fix: 'say why this channel does not offer the tool, in words a reader can act on',
+              principle: 'Golden rule 3 (every channel): each omitted channel is a recorded decision',
+            })
+        }
+      }
       if ((tag !== 'Internal' && tag !== 'View') || test) return
       const reason = staticText(propertyValue(node, 'reason'), constants)
       if (reason !== undefined && reason.trim().length >= 12) return

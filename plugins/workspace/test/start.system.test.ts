@@ -5,7 +5,7 @@ import { ModelsConfig } from '@notrecode/models'
 import { messagesSend, threadsCreate, threadsList, threadsTree } from '@notrecode/threads/contracts'
 import { Effect, Exit, FileSystem, Layer } from 'effect'
 import { workspacesGet, workspacesStartDefault, workspacesStartOptions, workspacesStartThread } from '../src/contracts.ts'
-import { agentWorkspaceKernel, autoWorkspaceKernel, initGitRepo, initRepo, services } from './harness.ts'
+import { agentWorkspaceKernel, autoWorkspaceKernel, conflictMain, initGitRepo, initRepo, publishOrigin, services } from './harness.ts'
 
 describe.concurrent('new-thread start options', () => {
   it.live(
@@ -218,6 +218,25 @@ describe.concurrent('new-thread start options', () => {
         assert.isTrue(yield* fs.exists(`${workspace.path}/README.md`), 'the workspace is a checkout of the parent project repo')
         const names = yield* caller.jj.text(['workspace', 'list', '-T', 'name ++ "\\n"'], { cwd: caller.root })
         assert.notInclude(names, workspace.name, "the caller's repository holds no workspace for the sub-thread")
+      }).pipe(Effect.provide(Layer.mergeAll(services, Layer.succeed(ModelsConfig, {})))),
+    30_000,
+  )
+
+  it.live(
+    'a new thread first send runs when local main is conflicted across lines, starting from main@origin',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const originCommit = yield* publishOrigin({ root, jj })
+        yield* conflictMain(root, jj, true)
+        const kernel = yield* agentWorkspaceKernel(root)
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'First send', project: root })
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Go.' }] })
+        const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+        assert.strictEqual(run.state, 'completed')
+        const workspace = yield* kernel.invoke(workspacesGet, { thread: thread.id })
+        assert.strictEqual(workspace.base, 'main@origin')
+        assert.strictEqual(yield* jj.text(['log', '--no-graph', '-r', '@-', '-T', 'commit_id'], { cwd: workspace.path }), originCommit)
       }).pipe(Effect.provide(Layer.mergeAll(services, Layer.succeed(ModelsConfig, {})))),
     30_000,
   )

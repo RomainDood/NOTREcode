@@ -49,17 +49,18 @@ export const threadPrChip = {
 } satisfies UiContribution
 
 /**
- * One notice at the top of a thread whose own workspace folder is gone, with the two fixes (recreate it, or work in the
- * project folder), instead of each panel's raw error.
+ * One notice at the top of a thread for a missing workspace folder (with the two fixes: recreate it, or work in the
+ * project folder) and for a repository whose local `main` needs attention after the thread started from the origin tip
+ * (one press resets it, or keep local main for this visit), instead of each panel's raw VCS error.
  */
 export const missingWorkspaceNotice = {
   _tag: 'SlotItem',
   plugin: 'workspace',
   slot: 'thread.body',
   id: 'workspace.missing',
-  title: 'Missing workspace',
+  title: 'Workspace notice',
   before: ['core:timeline'],
-  requires: ['workspaces.status', 'workspaces.remove', 'workspaces.create'],
+  requires: ['workspaces.status', 'workspaces.create', 'workspaces.remove', 'workspaces.base', 'workspaces.repairBase'],
   source: { _tag: 'Island', module: '@notrecode/workspace/ui/missing-workspace' },
 } satisfies UiContribution
 

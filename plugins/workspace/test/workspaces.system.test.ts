@@ -3,6 +3,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import {
+  workspacesBase,
   workspacesChanges,
   workspacesCreate,
   workspacesGet,
@@ -10,40 +11,16 @@ import {
   workspacesIntegrate,
   workspacesList,
   workspacesRemove,
+  workspacesRepairBase,
   workspacesSnapshot,
   workspacesStack,
+  workspacesStackLand,
   workspacesStatus,
 } from '../src/contracts.ts'
-import { asThread, autoWorkspaceKernel, executable, initRepo, installationRoot, services, testGit, workspaceKernel } from './harness.ts'
+import { asThread, autoWorkspaceKernel, conflictMain, executable, initRepo, installationRoot, publishOrigin, services, workspaceKernel } from './harness.ts'
 import { threadsArchiveHolds } from '@notrecode/threads/contracts'
 
 describe.concurrent('jj thread workspaces', () => {
-  /** `main` moved by jj to `c` while its git ref went back to `a`: jj records a conflict whose sides all sit on one line. */
-  const conflictMain = (root: string, jj: Effect.Success<typeof initRepo>['jj'], sideways: boolean) =>
-    Effect.gen(function* () {
-      const git = yield* testGit
-      const commit = (message: string) =>
-        Effect.gen(function* () {
-          yield* jj.text(['describe', '-m', message], { cwd: root })
-          const id = yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: root })
-          yield* jj.text(['new'], { cwd: root })
-
-          return id
-        })
-      const a = yield* commit('a')
-      yield* jj.text(['bookmark', 'set', 'main', '-r', a], { cwd: root })
-      const b = yield* commit('b')
-      if (sideways) yield* jj.text(['new', a], { cwd: root })
-      const c = yield* commit('c')
-      yield* jj.text(['bookmark', 'set', 'main', '-r', b], { cwd: root })
-      yield* git.text(['update-ref', 'refs/heads/main', a], { cwd: root })
-      yield* jj.text(['--ignore-working-copy', 'bookmark', 'set', 'main', '--allow-backwards', '-r', c], { cwd: root })
-      const listed = yield* jj.text(['bookmark', 'list', 'main'], { cwd: root })
-
-      assert.include(listed, 'conflicted', 'the fixture leaves main conflicted')
-      return c
-    })
-
   it.live(
     'an interrupted first creation leaves no stray registration, so the next create succeeds',
     () =>
@@ -140,15 +117,121 @@ describe.concurrent('jj thread workspaces', () => {
   )
 
   it.live(
-    'a base bookmark conflicted across lines is refused with the way to pick a side',
+    'a base bookmark conflicted across lines with no remote settles to its newest head and creates the workspace',
     () =>
       Effect.gen(function* () {
         const { root, jj } = yield* initRepo
         yield* conflictMain(root, jj, true)
         const kernel = yield* workspaceKernel()
-        const error = yield* Effect.flip(kernel.invoke(workspacesCreate, { thread: 'sideways', project: root }))
-        assert.strictEqual(error._tag, 'JjCommandFailed')
-        if (error._tag === 'JjCommandFailed') assert.include(error.hint, 'jj bookmark set main -r')
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'sideways', project: root })
+        assert.strictEqual(workspace.base, 'main')
+        const head = yield* jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root })
+        assert.strictEqual(yield* jj.text(['log', '--no-graph', '-r', '@-', '-T', 'commit_id'], { cwd: workspace.path }), head)
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a base bookmark conflicted across lines with origin starts from origin, leaves local main alone, and one press repairs it',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const originCommit = yield* publishOrigin({ root, jj })
+        yield* conflictMain(root, jj, true)
+        const kernel = yield* workspaceKernel()
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'origin-conflict', project: root })
+        assert.strictEqual(workspace.base, 'main@origin')
+        assert.strictEqual(yield* jj.text(['log', '--no-graph', '-r', '@-', '-T', 'commit_id'], { cwd: workspace.path }), originCommit)
+        assert.include(yield* jj.text(['bookmark', 'list', 'main'], { cwd: root }), 'conflicted', 'creating a workspace leaves local main untouched')
+        const notice = yield* kernel.invoke(workspacesBase, { thread: 'origin-conflict' })
+        assert.strictEqual(notice.state, 'conflicted')
+        assert.strictEqual(notice.base, 'main')
+        assert.strictEqual(notice.remote, 'main@origin')
+        assert.strictEqual(notice.startedFrom, 'main@origin')
+        const repaired = yield* kernel.invoke(workspacesRepairBase, { thread: 'origin-conflict', project: root })
+        assert.isTrue(repaired.repaired)
+        assert.isAbove(repaired.backedUp.length, 0, 'local-only commits are preserved under keep/ bookmarks')
+        assert.strictEqual(yield* jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root }), originCommit)
+        assert.strictEqual((yield* kernel.invoke(workspacesBase, { thread: 'origin-conflict' })).state, 'clean')
+        assert.include(yield* jj.text(['bookmark', 'list'], { cwd: root }), 'keep/main-')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a local main ahead of origin starts the workspace from origin, reports it, and repairs with a backup',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const originCommit = yield* publishOrigin({ root, jj })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.writeFileString(path.join(root, 'local.txt'), 'local work\n')
+        yield* jj.text(['describe', '-m', 'local unpushed'], { cwd: root })
+        const localCommit = yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: root })
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new'], { cwd: root })
+        const kernel = yield* workspaceKernel()
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'ahead', project: root })
+        assert.strictEqual(workspace.base, 'main@origin')
+        assert.strictEqual(yield* jj.text(['log', '--no-graph', '-r', '@-', '-T', 'commit_id'], { cwd: workspace.path }), originCommit)
+        assert.strictEqual(yield* jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root }), localCommit)
+        const notice = yield* kernel.invoke(workspacesBase, { thread: 'ahead' })
+        assert.strictEqual(notice.state, 'ahead')
+        assert.strictEqual(notice.base, 'main')
+        assert.strictEqual(notice.remote, 'main@origin')
+        assert.strictEqual(notice.startedFrom, 'main@origin')
+        assert.strictEqual(notice.ahead, 1)
+        const repaired = yield* kernel.invoke(workspacesRepairBase, { thread: 'ahead', project: root })
+        assert.isTrue(repaired.repaired)
+        assert.deepStrictEqual(repaired.backedUp, [`keep/main-${localCommit.slice(0, 12)}`])
+        assert.strictEqual(yield* jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root }), originCommit)
+        assert.strictEqual(
+          yield* jj.text(['log', '--no-graph', '-r', repaired.backedUp[0] ?? '', '-T', 'commit_id'], { cwd: root }),
+          localCommit,
+          'the backup keeps the unpushed commit',
+        )
+        assert.strictEqual((yield* kernel.invoke(workspacesBase, { thread: 'ahead' })).state, 'clean')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a workspace started from main@origin integrates and stacks onto local main',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        yield* publishOrigin({ root, jj })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.writeFileString(path.join(root, 'local.txt'), 'local work\n')
+        yield* jj.text(['describe', '-m', 'local unpushed'], { cwd: root })
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new'], { cwd: root })
+        const kernel = yield* workspaceKernel()
+        const first = yield* kernel.invoke(workspacesCreate, { thread: 'fallback', project: root })
+        assert.strictEqual(first.base, 'main@origin')
+        yield* fs.writeFileString(path.join(first.path, 'work.txt'), 'work\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'fallback', message: 'fallback work' })
+        const integrated = yield* kernel.invoke(workspacesIntegrate, { thread: 'fallback' })
+        assert.lengthOf(integrated.conflicts, 0)
+        assert.isTrue(integrated.baseAdvanced)
+        assert.strictEqual(integrated.base, 'main')
+        assert.isAbove((yield* jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root })).length, 0)
+
+        const second = yield* kernel.invoke(workspacesCreate, { thread: 'fallback-stack', project: root })
+        assert.strictEqual(second.base, 'main@origin')
+        yield* fs.writeFileString(path.join(second.path, 'stack.txt'), 'stack\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'fallback-stack', message: 'stack work' })
+        const stacked = yield* kernel.invoke(workspacesStack, { bookmark: 'scratch-fallback', units: [{ thread: 'fallback-stack' }] })
+        assert.strictEqual(stacked.base, 'main')
+        assert.isNotNull(stacked.topChangeId)
+        const landed = yield* kernel.invoke(workspacesStackLand, {
+          thread: 'fallback-stack',
+          revision: stacked.topChangeId ?? '',
+        })
+        assert.isTrue(landed.baseAdvanced)
+        assert.strictEqual(landed.base, 'main')
       }).pipe(Effect.provide(services)),
     30_000,
   )

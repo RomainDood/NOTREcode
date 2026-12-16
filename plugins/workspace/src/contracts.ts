@@ -17,6 +17,8 @@ const ThreadId = Schema.String.annotate({ description: 'The thread this workspac
 const RevisionName = Schema.Trimmed.check(Schema.isNonEmpty())
 const SnapshotMessage = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2000)).annotate({ description: 'Description for the snapshot revision.' })
 
+export { baseBookmarkName, localBaseBookmark } from './base.ts'
+
 /**
  * Git-style trailers appended to the description a snapshot or an integrate writes. Opt-in: without the field the
  * description is stored verbatim. A trailer already present with the same key is replaced, so two integrations keep one
@@ -344,6 +346,53 @@ export const workspacesForgeInspection = defineOperation({
     base: Schema.String,
   }),
   error: CommandError,
+})
+
+/** What the repository's local base bookmark looks like next to its remote-tracking tip. */
+export const WorkspaceBase = Schema.Struct({
+  state: Schema.Literals(['clean', 'conflicted', 'ahead', 'diverged']),
+  /** Absolute path of the repository that holds the base. */
+  project: Schema.String,
+  /** Local bookmark name (`main`), or the base selector itself when it is not a plain bookmark. */
+  base: Schema.String,
+  /** Remote-tracking selector (`main@origin`, `trunk()`), null when none resolves. */
+  remote: Schema.NullOr(Schema.String),
+  /** The selector the thread's workspace recorded (`main` or `main@origin`). */
+  startedFrom: Schema.String,
+  /** Commits local base has that its remote does not. */
+  ahead: Schema.Int,
+  /** Commits the remote has that local base does not. */
+  behind: Schema.Int,
+})
+export type WorkspaceBase = typeof WorkspaceBase.Type
+
+export const workspacesBase = defineOperation({
+  id: 'workspaces.base',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "Whether a thread workspace's base repository needs attention: the local base bookmark is conflicted, ahead of its remote-tracking tip with unpushed commits, or diverged from it. A clean repository answers `clean`; a thread with no workspace or a non-jj repository reads clean. Read-only: it never changes the repository.",
+  input: Schema.Struct({ thread: ThreadId }),
+  output: WorkspaceBase,
+  error: Schema.Union([WorkspaceNotFound, WorkspaceStorageFailure]),
+})
+
+export const workspacesRepairBase = defineOperation({
+  id: 'workspaces.repairBase',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description: `Points a repository's local base bookmark (\`main\`) at its remote-tracking tip when it is conflicted, ahead or diverged, preserving local-only commits under \`keep/<base>-<commit>\` bookmarks first. A clean base changes nothing. ${mutates}`,
+  input: Schema.Struct({
+    thread: ThreadId,
+    project: Schema.optionalKey(Schema.String).annotate({ description: 'Only repair the repository at this path (the `project` `workspaces.base` named).' }),
+  }),
+  output: Schema.Struct({
+    repaired: Schema.Boolean,
+    base: Schema.String,
+    remote: Schema.NullOr(Schema.String),
+    backedUp: Schema.Array(Schema.String),
+  }),
+  error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, JjCommandFailed]),
 })
 
 export const workspacesStatus = defineOperation({
@@ -992,6 +1041,8 @@ export const workspaceOperations = [
   workspacesGet,
   workspacesList,
   workspacesStatus,
+  workspacesBase,
+  workspacesRepairBase,
   workspacesChanges,
   workspacesForgeInspection,
   workspacesRevision,

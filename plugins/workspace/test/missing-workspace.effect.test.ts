@@ -3,7 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem } from 'effect'
 import { workspacesCreate, workspacesRemove, workspacesStatus } from '../src/contracts.ts'
-import { Check, Message, MissingWorkspaceNoDeps, Repair } from '../src/ui/missing-workspace.ts'
+import { Check, FixBase, Message, MissingWorkspaceNoDeps, Repair } from '../src/ui/missing-workspace.ts'
 import { initRepo, services, workspaceKernel } from './harness.ts'
 
 /**
@@ -55,6 +55,36 @@ describe('a thread whose workspace folder is gone', () => {
       s.resolve(Repair, Message.Failed({ message: 'jj workspace forget failed' }))
       s.expect(Locator.attr('data-missing-workspace', 'error')).toHaveText('jj workspace forget failed')
       s.expect(Locator.attr('data-missing-workspace', 'shown')).toExist()
+    }),
+  )
+
+  it.effect('scene: a local main ahead of origin shows one calm notice and resetting it in one press clears it', () =>
+    Effect.gen(function* () {
+      const notice = { state: 'ahead' as const, project: '/p', base: 'main', remote: 'main@origin', startedFrom: 'main@origin', ahead: 1, behind: 0 }
+      const s = (yield* HtmlScene.make(MissingWorkspaceNoDeps, {})).resolve(Check, Message.Checked({ missing: null, base: notice }))
+      s.expect(Locator.attr('data-base-notice', 'shown')).toHaveText(/Local main has 1 unpushed commit\. This thread started from main@origin\./)
+      s.expect(Locator.attr('data-missing-workspace', 'shown')).toBeAbsent()
+      s.click(Locator.attr('data-base-notice', 'fix'))
+      s.expectExact(FixBase.make({ project: '/p' }))
+      s.resolve(FixBase, Message.BaseFixed())
+      s.resolve(Check, Message.Checked({ missing: null, base: { ...notice, state: 'clean', ahead: 0 } }))
+      s.expect(Locator.attr('data-base-notice', 'shown')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: keep local main hides the notice without touching the repository, and a failed reset keeps its reason', () =>
+    Effect.gen(function* () {
+      const notice = { state: 'conflicted' as const, project: '/p', base: 'main', remote: 'main@origin', startedFrom: 'main@origin', ahead: 0, behind: 0 }
+      const kept = (yield* HtmlScene.make(MissingWorkspaceNoDeps, {})).resolve(Check, Message.Checked({ missing: null, base: notice }))
+      kept.expect(Locator.attr('data-base-notice', 'shown')).toHaveText(/points at more than one revision/u)
+      kept.click(Locator.attr('data-base-notice', 'keep'))
+      kept.expect(Locator.attr('data-base-notice', 'shown')).toBeAbsent()
+      const s = (yield* HtmlScene.make(MissingWorkspaceNoDeps, {})).resolve(Check, Message.Checked({ missing: null, base: notice }))
+      s.click(Locator.attr('data-base-notice', 'fix'))
+      s.expectExact(FixBase.make({ project: '/p' }))
+      s.resolve(FixBase, Message.Failed({ message: 'jj bookmark set failed' }))
+      s.expect(Locator.attr('data-base-notice', 'error')).toHaveText('jj bookmark set failed')
+      s.expect(Locator.attr('data-base-notice', 'shown')).toExist()
     }),
   )
 })

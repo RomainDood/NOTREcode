@@ -486,6 +486,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 154. ◐ A file an agent's answer names opens as the answer saw it: the answer carries the jj revision its thread's workspace was at, the link opens Files read-only at that commit with "At <rev> · Open current", and a path that was no file then stays code. A git or multi-repository workspace, or an absolute path, opens the current file. missing: browser evidence, the visual council, and an anchor for git and multi-repository workspaces.
 
+155. ◐ Starting a thread never fails on the repository's local `main`: workspace creation branches from the remote-tracking tip (`main@origin` or `trunk()`) when local `main` is conflicted or ahead with unpushed commits, the first message is stored before workspace work so it is never left unsent, a calm inline notice offers one press to reset local `main` (preserving local-only commits under `keep/` bookmarks) or keep it for the visit, and agent shell commands that would move or publish local `main` are refused because landings go through the queue. missing: browser screenshots of the notice and the visual council.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

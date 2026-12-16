@@ -29,6 +29,7 @@ import {
   type WorkspaceRepoSnapshot,
   type WorkspaceRepoStatus,
   type WorkspaceStackUnit,
+  workspacesBase,
   workspacesChanges,
   workspacesCreate,
   workspacesDiff,
@@ -41,6 +42,7 @@ import {
   workspacesProject,
   workspacesRecipe,
   workspacesRemove,
+  workspacesRepairBase,
   workspacesRevision,
   workspacesSnapshot,
   workspacesStack,
@@ -51,8 +53,11 @@ import {
   type Workspace,
   type WorkspaceCreateError,
   type WorkspaceCreated,
+  baseBookmarkName,
+  localBaseBookmark,
   workspaceRepos,
 } from './contracts.ts'
+import { JjBase } from './base.ts'
 import { type OriginalBytes, repairStackConflict, stackRepairRootEnv } from './conflict-repair.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
@@ -586,51 +591,6 @@ export const workspaceContributions = ({
     }).pipe(Effect.tapError(() => discard(workspace, created)))
 
   /**
-   * A base bookmark that a local move and a git import both moved is conflicted even when every side sits on one line
-   * (the git ref lagged behind a landing). That is a fast-forward jj could not settle alone: move the bookmark to the
-   * newest side, so this workspace and every later read of `base` resolve. Sides on different lines are left alone,
-   * with the candidates and the way out in the error.
-   */
-  const settleFastForwardBase = (project: string, base: string): Effect.Effect<void, JjCommandFailed> =>
-    jj.text(['log', '--no-graph', '-r', base, '-T', 'commit_id'], { cwd: project, ignoreWorkingCopy: true }).pipe(
-      Effect.asVoid,
-      Effect.catch(error => {
-        const bookmark = /Name `([^`]+)` is conflicted/.exec(error.stderr)?.[1]
-        if (bookmark === undefined) return Effect.fail(error)
-        return Effect.gen(function* () {
-          const sides = (yield* jj.text(
-            [
-              'bookmark',
-              'list',
-              `exact:${bookmark}`,
-              '-T',
-              'if(conflict, removed_targets.map(|c| c.commit_id()).join(" ") ++ " " ++ added_targets.map(|c| c.commit_id()).join(" ") ++ "\\n")',
-            ],
-            { cwd: project, ignoreWorkingCopy: true },
-          ))
-            .split(/\s+/)
-            .filter(side => side !== '')
-          const heads = (yield* jj.text(['log', '--no-graph', '-r', `heads(${sides.join(' | ')})`, '-T', 'commit_id ++ "\\n"'], {
-            cwd: project,
-            ignoreWorkingCopy: true,
-          }))
-            .split('\n')
-            .filter(head => head !== '')
-          const [head] = heads
-          if (sides.length === 0 || heads.length !== 1 || head === undefined)
-            return yield* new JjCommandFailed({
-              command: error.command,
-              exitCode: error.exitCode,
-              stderr: error.stderr,
-              hint: `\`${bookmark}\` is conflicted between revisions on different lines in ${project}: pick one with \`jj bookmark set ${bookmark} -r <revision>\` (often \`${bookmark}@origin\`), then create the workspace again`,
-            })
-          yield* jj.text(['bookmark', 'set', bookmark, '-r', head], { cwd: project, ignoreWorkingCopy: true })
-          yield* Effect.logInfo(`workspace base: settled conflicted bookmark ${bookmark} forward to ${head} in ${project}`)
-        })
-      }),
-    )
-
-  /**
    * A repository can already hold a JJ workspace named for a thread that has no record: a creation interrupted before
    * its record landed. A stray with no changes is forgotten and its folder removed so the create can run; one holding
    * work is refused with the folder named, and nothing in it is deleted.
@@ -704,7 +664,8 @@ export const workspaceContributions = ({
         planned,
         plannedRepo =>
           Effect.gen(function* () {
-            const { repo, directory, base: from } = plannedRepo
+            const { repo, directory, base: requested } = plannedRepo
+            let from = requested
             if (repo.vcs === 'git') {
               if (repo.role === 'submodule') {
                 const superproject = planned.find(candidate => candidate.repo.name === plannedRepo.from)
@@ -716,8 +677,9 @@ export const workspaceContributions = ({
               }
             } else {
               const name = multi ? `${workspaceName(thread)}-${repo.name}` : workspaceName(thread)
-              yield* settleFastForwardBase(repo.project, from)
-              yield* jj.text(['workspace', 'add', directory, '--name', name, '-r', from], { cwd: repo.project })
+              const resolved = yield* JjBase.resolve(jj, { project: repo.project, requested, pluginBase: base })
+              from = resolved.base
+              yield* jj.text(['workspace', 'add', directory, '--name', name, '-r', resolved.revision], { cwd: repo.project })
             }
             created.push({ name: repo.name, project: repo.project, path: directory, vcs: repo.vcs, base: from, role: repo.role })
           }),
@@ -969,6 +931,78 @@ export const workspaceContributions = ({
     contribute(workspacesList).impl({ name: 'sqlite', strength: 'default', run: input => store.list(input.project) }),
 
     contribute(workspacesForgeInspection).impl({ name: 'workspace', strength: 'default', run: input => inspectForge(input.thread) }),
+    contribute(workspacesBase).impl({
+      name: 'workspace',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const workspace = yield* load(input.thread)
+          const repos = workspaceRepos(workspace)
+          const found = yield* Effect.forEach(
+            repos,
+            repo =>
+              repo.vcs === 'jj'
+                ? Effect.map(JjBase.inspect(jj, { project: repo.project, base: repo.base, pluginBase: base }), inspected => ({
+                    state: inspected.state,
+                    project: repo.project,
+                    base: inspected.base,
+                    remote: inspected.remote,
+                    startedFrom: repo.base,
+                    ahead: inspected.ahead,
+                    behind: inspected.behind,
+                  }))
+                : Effect.succeed({
+                    state: 'clean' as const,
+                    project: repo.project,
+                    base: repo.base,
+                    remote: null,
+                    startedFrom: repo.base,
+                    ahead: 0,
+                    behind: 0,
+                  }),
+            { concurrency: 1 },
+          )
+
+          return (
+            found.find(entry => entry.state !== 'clean') ?? {
+              state: 'clean' as const,
+              project: workspace.project,
+              base: baseBookmarkName(workspace.base),
+              remote: null,
+              startedFrom: workspace.base,
+              ahead: 0,
+              behind: 0,
+            }
+          )
+        }),
+    }),
+    contribute(workspacesRepairBase).impl({
+      name: 'workspace',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const workspace = yield* load(input.thread)
+          const results = yield* Effect.forEach(
+            workspaceRepos(workspace),
+            repo => {
+              if (repo.vcs !== 'jj') return Effect.succeed({ repaired: false, base: repo.base, remote: null, backedUp: [] })
+              if (input.project !== undefined && path.resolve(repo.project) !== path.resolve(input.project))
+                return Effect.succeed({ repaired: false, base: repo.base, remote: null, backedUp: [] })
+              return JjBase.repair(jj, { project: repo.project, base: repo.base, pluginBase: base })
+            },
+            { concurrency: 1 },
+          )
+          const changed = results.filter(result => result.repaired)
+          const last = changed.at(-1)
+
+          return {
+            repaired: changed.length > 0,
+            base: last?.base ?? baseBookmarkName(workspace.base),
+            remote: last?.remote ?? null,
+            backedUp: changed.flatMap(result => result.backedUp),
+          }
+        }),
+    }),
     contribute(workspacesStatus).impl({
       name: 'workspace',
       strength: 'default',
@@ -1171,6 +1205,7 @@ export const workspaceContributions = ({
           yield* requireDirectory(workspace)
           const integrateJj = (repo: WorkspaceRepo) =>
             Effect.gen(function* () {
+              const baseBookmark = baseBookmarkName(repo.base)
               const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true })
               const head = yield* jj.changeId('@', { cwd: repo.path })
               const range = `(${repo.base})..(${head})`
@@ -1181,7 +1216,7 @@ export const workspaceContributions = ({
                 return {
                   name: repo.name,
                   vcs: repo.vcs,
-                  base: repo.base,
+                  base: baseBookmark,
                   revisions: [],
                   conflicts: [],
                   baseAdvanced: false,
@@ -1191,21 +1226,21 @@ export const workspaceContributions = ({
                   note:
                     copies.size === 0
                       ? 'The workspace has no changes above its base; nothing to integrate.'
-                      : `\`${repo.base}\` already holds every revision above it under a new commit id; nothing to integrate.`,
+                      : `\`${baseBookmark}\` already holds every revision above it under a new commit id; nothing to integrate.`,
                 } satisfies WorkspaceRepoIntegration
               const expected = input.expectedBaseCommits?.[repo.name]
               if (expected !== undefined && expected !== baseCommit)
                 return {
                   name: repo.name,
                   vcs: repo.vcs,
-                  base: repo.base,
+                  base: baseBookmark,
                   revisions: pending,
                   conflicts: [],
                   baseAdvanced: false,
                   upToDate: false,
                   baseCommit,
                   baseMoved: true,
-                  note: `\`${repo.base}\` moved since the rebase (${expected.slice(0, 12)} → ${baseCommit.slice(0, 12)}); nothing was landed. Integrate again so the rebase and the checks see the new base.`,
+                  note: `\`${baseBookmark}\` moved since the rebase (${expected.slice(0, 12)} → ${baseCommit.slice(0, 12)}); nothing was landed. Integrate again so the rebase and the checks see the new base.`,
                 } satisfies WorkspaceRepoIntegration
               const description = input.description
               if (description !== undefined)
@@ -1243,7 +1278,7 @@ export const workspaceContributions = ({
               const none = {
                 name: repo.name,
                 vcs: repo.vcs,
-                base: repo.base,
+                base: baseBookmark,
                 revisions,
                 conflicts,
                 baseAdvanced: false,
@@ -1267,12 +1302,12 @@ export const workspaceContributions = ({
                 .split('\n')
                 .map(line => line.trim())
                 .filter(line => line.length > 0)
-              if (!bookmarks.includes(repo.base))
+              if (!bookmarks.includes(baseBookmark))
                 return {
                   ...none,
-                  note: `\`${repo.base}\` is not a local bookmark, so only the rebase ran. Create the bookmark (\`jj bookmark create ${repo.base} -r <revision>\`) or use a base that is a bookmark, then integrate again.`,
+                  note: `\`${baseBookmark}\` is not a local bookmark, so only the rebase ran. Create the bookmark (\`jj bookmark create ${baseBookmark} -r <revision>\`) or use a base that is a bookmark, then integrate again.`,
                 } satisfies WorkspaceRepoIntegration
-              yield* jj.text(['bookmark', 'set', repo.base, '-r', head], { cwd: repo.project })
+              yield* jj.text(['bookmark', 'set', '--allow-backwards', '-r', head, '--', baseBookmark], { cwd: repo.project })
 
               return { ...none, baseAdvanced: true, note: null } satisfies WorkspaceRepoIntegration
             })
@@ -1384,19 +1419,20 @@ export const workspaceContributions = ({
                 hint: 'Pass the threads to stack, in the order they should land.',
               }),
             )
-          const stray = units.find(entry => entry.repo.project !== repo.project || entry.repo.base !== repo.base)
+          const baseName = localBaseBookmark(repo.base) ?? repo.base
+          const stray = units.find(entry => entry.repo.project !== repo.project || baseBookmarkName(entry.repo.base) !== baseName)
           if (stray !== undefined)
             return yield* Effect.fail(
               new WorkspaceStackUnsupported({
                 thread: stray.workspace.thread,
-                reason: `it lands on ${stray.repo.project}#${stray.repo.base}, not ${repo.project}#${repo.base}`,
+                reason: `it lands on ${stray.repo.project}#${baseBookmarkName(stray.repo.base)}, not ${repo.project}#${baseName}`,
                 hint: 'Stack threads that land on one target: enqueue them onto the same project and base.',
               }),
             )
           yield* Effect.forEach(units, entry => requireDirectory(entry.workspace), { discard: true, concurrency: 1 })
           const fetch = input.fetch
           if (fetch !== undefined) {
-            yield* jj.text(['git', 'fetch', '--remote', fetch.remote, '--branch', repo.base], { cwd: repo.project })
+            yield* jj.text(['git', 'fetch', '--remote', fetch.remote, '--branch', baseName], { cwd: repo.project })
             // A landing nobody pushed leaves the local base and the fetched one on different histories, so the bookmark
             // is conflicted: stacking on either side would gate a tree the remote does not have. Say how to resolve it.
             yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true }).pipe(
@@ -1406,7 +1442,7 @@ export const workspaceContributions = ({
                     command: error.command,
                     exitCode: error.exitCode,
                     stderr: error.stderr,
-                    hint: `\`${repo.base}\` diverged from \`${repo.base}@${fetch.remote}\` in ${repo.project}: push or drop the local landings, or \`jj bookmark set ${repo.base} -r ${repo.base}@${fetch.remote}\`, then enqueue again`,
+                    hint: `\`${baseName}\` diverged from \`${baseName}@${fetch.remote}\` in ${repo.project}: push or drop the local landings, or \`jj bookmark set ${baseName} -r ${baseName}@${fetch.remote}\`, then enqueue again`,
                   }),
               ),
             )
@@ -1541,7 +1577,7 @@ export const workspaceContributions = ({
 
           return {
             project: repo.project,
-            base: repo.base,
+            base: baseName,
             baseCommit,
             bookmark: input.bookmark,
             topCommit,
@@ -1559,11 +1595,12 @@ export const workspaceContributions = ({
           const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
           const repo = yield* stackRepo(workspace)
+          const baseName = baseBookmarkName(repo.base)
           const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true })
           const expected = input.expectedBaseCommit
           if (expected !== undefined && expected !== baseCommit)
             return {
-              base: repo.base,
+              base: baseName,
               baseCommit,
               landedCommit: baseCommit,
               baseAdvanced: false,
@@ -1575,14 +1612,13 @@ export const workspaceContributions = ({
             cwd: repo.project,
             ignoreWorkingCopy: true,
           })
-          yield* jj.text(['bookmark', 'set', repo.base, '-r', input.revision], { cwd: repo.project })
+          yield* jj.text(['bookmark', 'set', '--allow-backwards', '-r', input.revision, '--', baseName], { cwd: repo.project })
           const push = input.push
-          if (push === undefined) return { base: repo.base, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false, pushed: false, pushNote: null }
-          const baseOf = jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true })
-          const pushed = yield* Effect.result(jj.text(['git', 'push', '--remote', push.remote, '--bookmark', repo.base], { cwd: repo.project }))
-          if (pushed._tag === 'Success')
-            return { base: repo.base, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false, pushed: true, pushNote: null }
-          const pushIt = `jj git push --remote ${push.remote} --bookmark ${repo.base}`
+          if (push === undefined) return { base: baseName, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false, pushed: false, pushNote: null }
+          const baseOf = jj.text(['log', '--no-graph', '-r', baseName, '-T', 'commit_id'], { cwd: repo.project, ignoreWorkingCopy: true })
+          const pushed = yield* Effect.result(jj.text(['git', 'push', '--remote', push.remote, '--bookmark', baseName], { cwd: repo.project }))
+          if (pushed._tag === 'Success') return { base: baseName, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false, pushed: true, pushNote: null }
+          const pushIt = `jj git push --remote ${push.remote} --bookmark ${baseName}`
           const why = (failure: JjCommandFailed) => {
             const lastLine = failure.stderr.trim().split('\n').at(-1)?.trim() ?? ''
             return lastLine === '' ? failure.hint : lastLine
@@ -1590,7 +1626,7 @@ export const workspaceContributions = ({
           /** What a landing that published nothing reports: the base as it stands, and why. */
           const unpublished = (outcome: { readonly baseMoved: boolean; readonly pushNote: string | null }) =>
             Effect.map(baseOf, current => ({
-              base: repo.base,
+              base: baseName,
               baseCommit,
               landedCommit: current,
               baseAdvanced: false,
@@ -1602,9 +1638,9 @@ export const workspaceContributions = ({
           // whose move this call never undoes. Then the remote, read fresh, says which of the three cases this is.
           const current = yield* baseOf
           const untouched = current === landedCommit || current === baseCommit
-          if (current === landedCommit) yield* jj.text(['bookmark', 'set', repo.base, '-r', baseCommit, '--allow-backwards'], { cwd: repo.project })
-          const remote = `${repo.base}@${push.remote}`
-          const fetched = yield* Effect.result(jj.text(['git', 'fetch', '--remote', push.remote, '--branch', repo.base], { cwd: repo.project }))
+          if (current === landedCommit) yield* jj.text(['bookmark', 'set', baseName, '-r', baseCommit, '--allow-backwards'], { cwd: repo.project })
+          const remote = `${baseName}@${push.remote}`
+          const fetched = yield* Effect.result(jj.text(['git', 'fetch', '--remote', push.remote, '--branch', baseName], { cwd: repo.project }))
           if (fetched._tag === 'Failure')
             return yield* unpublished({
               baseMoved: false,
@@ -1620,8 +1656,8 @@ export const workspaceContributions = ({
             })
           // The remote already carries the checked commit: a response this call did not hear, not a lost landing.
           if (remoteTip.success === landedCommit) {
-            if (untouched) yield* jj.text(['bookmark', 'set', repo.base, '-r', landedCommit], { cwd: repo.project })
-            return { base: repo.base, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false, pushed: true, pushNote: null }
+            if (untouched) yield* jj.text(['bookmark', 'set', '--allow-backwards', '-r', landedCommit, '--', baseName], { cwd: repo.project })
+            return { base: baseName, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false, pushed: true, pushNote: null }
           }
           // Someone published to the base while the gate ran: the stack sits on a base that no longer exists, and only a
           // new stack plus a new gate may land it.

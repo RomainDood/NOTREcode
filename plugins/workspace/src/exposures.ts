@@ -78,6 +78,18 @@ export const entries: ReadonlyArray<Exposure> = [
   },
 
   {
+    _tag: 'Internal',
+    operation: 'workspaces.base',
+    reason: 'thread notice read: whether local main needs attention before the first send; workspaces.status is the exposed status read',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'workspaces.repairBase',
+    reason: 'one-press base repair from the thread notice; the exposed landing write is workspaces.integrate',
+  },
+
+  {
     _tag: 'Tool',
     operation: 'workspaces.startOptions',
     cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'start-options'], flags: { project: 'project' } },

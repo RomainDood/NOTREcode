@@ -13,6 +13,7 @@ import { workspaceOperations } from './contracts.ts'
 import { vcsOperations } from './vcs-contracts.ts'
 import { makeGit } from './git.ts'
 import { gitGuardContributions } from './git-guard.ts'
+import { localMainGuardContributions } from './local-main-guard.ts'
 import { landingContributions } from './landing.ts'
 import { messageAnchorContributions } from './message-anchor.ts'
 import { makeJj } from './jj.ts'
@@ -222,6 +223,8 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         ...shellTrailerContributions({ store, jj, fs, path, directory: trailerConfigs }),
         // A destructive git command in a colocated checkout is refused before it runs: jj could not undo it.
         ...gitGuardContributions({ fs, path }),
+        // Agents land through the queue: a shell command that moves or publishes local main is refused before it runs.
+        ...localMainGuardContributions(),
         // An agent's message carries the revision it was written against, so a file it names opens as it read then.
         ...messageAnchorContributions.map(whenLoaded),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.

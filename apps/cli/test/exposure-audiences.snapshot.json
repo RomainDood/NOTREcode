@@ -422,6 +422,7 @@
     "web.publicOrigin",
     "webmcp.page",
     "workspace.root",
+    "workspaces.base",
     "workspaces.diff",
     "workspaces.get"
   ],
@@ -694,6 +695,7 @@
     "workspaces.landAll",
     "workspaces.recipe",
     "workspaces.remove",
+    "workspaces.repairBase",
     "workspaces.snapshot",
     "workspaces.startThread"
   ],

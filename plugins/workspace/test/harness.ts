@@ -1,3 +1,4 @@
+import { assert } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation } from '@notrecode/kernel/invocation'
@@ -173,4 +174,45 @@ export const initGitRepo = (root: string) =>
     yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', 'base'], { cwd: root })
 
     return { root, git }
+  })
+
+/** A bare origin holding the repository's `main`, so `main@origin` resolves as it does in a cloned repository. */
+export const publishOrigin = (repo: { readonly root: string; readonly jj: Effect.Success<typeof initRepo>['jj'] }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const git = yield* testGit
+    const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-origin-' })
+    const origin = path.join(parent, 'origin.git')
+    yield* git.text(['init', '--bare', origin], { cwd: parent })
+    yield* repo.jj.text(['git', 'remote', 'add', 'origin', origin], { cwd: repo.root })
+    yield* repo.jj.text(['git', 'push', '--bookmark', 'main'], { cwd: repo.root })
+
+    return yield* repo.jj.text(['log', '--no-graph', '-r', 'main@origin', '-T', 'commit_id'], { cwd: repo.root })
+  })
+
+/** `main` moved by jj to `c` while its git ref went back to `a`: jj records a conflict whose sides all sit on one line. */
+export const conflictMain = (root: string, jj: Effect.Success<typeof initRepo>['jj'], sideways: boolean) =>
+  Effect.gen(function* () {
+    const git = yield* testGit
+    const commit = (message: string) =>
+      Effect.gen(function* () {
+        yield* jj.text(['describe', '-m', message], { cwd: root })
+        const id = yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: root })
+        yield* jj.text(['new'], { cwd: root })
+
+        return id
+      })
+    const a = yield* commit('a')
+    yield* jj.text(['bookmark', 'set', 'main', '-r', a], { cwd: root })
+    const b = yield* commit('b')
+    if (sideways) yield* jj.text(['new', a], { cwd: root })
+    const c = yield* commit('c')
+    yield* jj.text(['bookmark', 'set', 'main', '-r', b], { cwd: root })
+    yield* git.text(['update-ref', 'refs/heads/main', a], { cwd: root })
+    yield* jj.text(['--ignore-working-copy', 'bookmark', 'set', 'main', '--allow-backwards', '-r', c], { cwd: root })
+    const listed = yield* jj.text(['bookmark', 'list', 'main'], { cwd: root })
+
+    assert.include(listed, 'conflicted', 'the fixture leaves main conflicted')
+    return c
   })

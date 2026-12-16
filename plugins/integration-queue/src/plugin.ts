@@ -12,7 +12,7 @@ import { activity, type RunControl, RunScope, runKind } from '@notrecode/runs/au
 import { type ActivityTimedOut, runsCancel, runsGet, runsReconcile, runsStart, type RunSummary, type SkipRejected } from '@notrecode/runs/contracts'
 import { migrate } from '@notrecode/storage'
 import { messagesSend, type ParticipantRef, threadsGet } from '@notrecode/threads/contracts'
-import { workspacesGet, workspacesIntegrate, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@notrecode/workspace/contracts'
+import { baseBookmarkName, workspacesGet, workspacesIntegrate, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@notrecode/workspace/contracts'
 import { Cause, Clock, Effect, FileSystem, Option, Path, PubSub, Schedule, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -863,8 +863,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             id: WallClock.randomId(),
             thread: input.thread,
             project: workspace.project,
-            base: workspace.base,
-            target: `${workspace.project}#${workspace.base}`,
+            base: baseBookmarkName(workspace.base),
+            target: `${workspace.project}#${baseBookmarkName(workspace.base)}`,
             status: 'queued',
             attempts: 0,
             runId: null,

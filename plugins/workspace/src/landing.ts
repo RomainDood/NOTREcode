@@ -10,6 +10,7 @@ import {
   type LandingRow,
   type Workspace,
   type WorkspaceRepo,
+  baseBookmarkName,
   workspaceRepos,
   workspacesAutoLand,
   workspacesIntegrate,
@@ -153,7 +154,8 @@ export const landingContributions = (deps: {
         working: live.working.has(workspace.thread),
         waiting: live.waiting.get(workspace.thread) ?? null,
       }
-      const verdict = LandingModel.classify({ facts, now, staleAfterDays, base: workspace.base })
+      const base = baseBookmarkName(workspace.base)
+      const verdict = LandingModel.classify({ facts, now, staleAfterDays, base })
       const title = yield* kernel.invoke(threadsGet, { thread: workspace.thread }).pipe(
         Effect.map(thread => thread.title),
         Effect.orElseSucceed(() => ''),
@@ -164,7 +166,7 @@ export const landingContributions = (deps: {
         title,
         workspace: workspace.name,
         path: workspace.path,
-        base: workspace.base,
+        base,
         pending: facts.pending,
         behind: facts.behind,
         state: verdict.state,

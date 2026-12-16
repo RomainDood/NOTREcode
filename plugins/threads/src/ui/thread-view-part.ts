@@ -1246,17 +1246,22 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
 
       return ({ threadId, text, agentId, model, effort, route, keepRoute, files, correlationId, idempotencyKey: kept, claim, posted, workspace, settings }) => {
         const idempotencyKey = kept === '' ? Intent.fresh() : kept
+        let messagePosted = posted === true
         return Effect.gen(function* () {
           const lost = yield* claimFirst(client, claim)
           if (Option.isSome(lost)) return lost.value
-          if (workspace !== undefined)
-            yield* startChunk.pipe(Effect.flatMap(chunk => chunk.ThreadStart.createWorkspace(client, { threadId, ...workspace, correlationId })))
           const attached =
             files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
           const parts: typeof messagesSend.input.Type.parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
           if (route !== null && keepRoute)
             yield* pageSettings.of().setThread({ thread: threadId, key: routeSetting, value: route }).pipe(Effect.provideService(KernelClient, client))
-          if (posted !== true) yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey }, correlated(correlationId))
+          // The words land before the workspace work: a repository problem can fail the setup, never leave the message unsent.
+          if (!messagePosted) {
+            yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey }, correlated(correlationId))
+            messagePosted = true
+          }
+          if (workspace !== undefined)
+            yield* startChunk.pipe(Effect.flatMap(chunk => chunk.ThreadStart.createWorkspace(client, { threadId, ...workspace, correlationId })))
           if (settings !== undefined && Object.keys(settings).length > 0)
             yield* startChunk.pipe(Effect.flatMap(chunk => chunk.ThreadStart.settle(client, { threadId, settings, correlationId })))
           const reasoningEffort = decodeEffort(effort)
@@ -1275,7 +1280,7 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
               Effect.map(run => ThreadViewMessage.StartedRun({ runId: run.runId })),
               Effect.catch(error => sendFailed(error, true)),
             )
-        }).pipe(Effect.catch(error => sendFailed(error, false, idempotencyKey)))
+        }).pipe(Effect.catch(error => sendFailed(error, messagePosted, idempotencyKey)))
       }
     }),
   )

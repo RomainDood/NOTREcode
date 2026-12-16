@@ -320,7 +320,13 @@ embedding, this plugin's own tests) has no trust model and applies the recipe as
   thread's workspace before its first turn runs when the thread has none, so tools scoped to the thread work in it
   without a second explicit `workspaces.create`. `base` defaults to the plugin's `base`. If provisioning fails the run
   fails with `ThreadsStorageFailure` carrying the JJ reason and the recovery path; the thread stays open and its error
-  shows in the thread view. `threads.create` itself stays instant and does no workspace work.
+  shows in the thread view. `threads.create` itself stays instant and does no workspace work. For a jj repository, a
+  requested base bookmark that is conflicted or ahead of its remote-tracking tip (`main@origin`, else `trunk()`) does
+  not fail the send: the workspace branches from that immutable remote tip and records it as its base, leaving local
+  `main` untouched; with no remote a conflict settles to its newest head. The thread notice (`workspaces.base`) offers
+  one press (`workspaces.repairBase`) to point local `main` at the tip, preserving local-only commits under
+  `keep/<base>-<commit>` bookmarks first. Agents' shell commands that would move or publish local `main` are refused
+  before they run: landing goes through the queue.
 
 **How jj is called.** Every `jj` call is scripted and classified. `makeJj` puts `--no-pager --color=never` in front of every command, and a read
 whose answer an unrecorded edit cannot change passes `{ ignoreWorkingCopy: true }` (`--ignore-working-copy`): history, a
@@ -404,7 +410,8 @@ program.pipe(
    JJ reason, and the hint gives the way back and how to turn it off for the thread (`notre config unset
    workspace.autoWorkspace --thread <id>`). Nothing is archived on failure: archiving would close the tab and hide the
    error, so the thread stays open and the client sends again. A `WorkspaceExists` from another provisioning in flight
-   is treated as success.
+   is treated as success. Repository base state never fails a send: `resolveJjBase` picks the remote-tracking tip when
+   local `main` is conflicted or ahead, and the notice's one-press repair is separate from creation.
 9. **A multi-repo project is an explicit set, one root.** `workspaces.project` decides the members from the project path
    alone (a folder scan, a `.code-workspace` file, `.gitmodules`), never from what an agent names, and a single repository
    stays exactly what it was: one worktree at the recorded path, one row, no extra query and no extra VCS command. A

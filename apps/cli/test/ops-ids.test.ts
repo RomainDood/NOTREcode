@@ -541,6 +541,7 @@ whiteboard.update
 workspace.readRoots
 workspace.root
 workspaces.autoLand
+workspaces.base
 workspaces.changes
 workspaces.create
 workspaces.diff
@@ -555,6 +556,7 @@ workspaces.paths
 workspaces.project
 workspaces.recipe
 workspaces.remove
+workspaces.repairBase
 workspaces.revision
 workspaces.snapshot
 workspaces.stack

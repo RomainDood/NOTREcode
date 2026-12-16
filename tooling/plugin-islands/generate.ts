@@ -1,4 +1,5 @@
 import { LentModules } from '../../packages/web-plugin/src/shared-modules.ts'
+import { kitSourcesFile, pageRoutesFile, pluginIslandsFile, themeDecorationsFile } from '@notrecode/runtime-contracts/generated-paths'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import type { Distribution } from '../composition/distribution.ts'
 
@@ -14,12 +15,9 @@ const themeExport = /^\.\/theme\/[a-zA-Z0-9_-][a-zA-Z0-9._/-]*$/
 const kitExport = /^\.\/kit-entries$/
 const pageExport = /^\.\/page\/[a-zA-Z0-9_-]+$/
 
-export const pluginIslandsFile = 'apps/web/src/web/plugin-islands.gen.ts'
-export const themeDecorationsFile = 'apps/web/src/web/theme-decorations.gen.ts'
-export const kitSourcesFile = 'plugins/ui-kit/src/kit-sources.gen.ts'
+export { kitSourcesFile, pageRoutesFile, pluginIslandsFile, themeDecorationsFile }
 export const pluginWebApiFile = 'apps/web/src/web/plugin-web-api.gen.ts'
 export const lentMembersFile = 'apps/web/src/web/lent-members.gen.ts'
-export const pageRoutesFile = 'apps/web/src/web/page-routes.gen.ts'
 
 /**
  * Every `<package>/<subpath>` a package of `folders` (default `plugins`) exports under the subpaths `pattern` matches,

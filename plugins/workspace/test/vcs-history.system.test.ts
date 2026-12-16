@@ -586,6 +586,56 @@ describe('vcs history', () => {
   )
 
   it.live(
+    'jj: a landed copy that folded regenerated paths and a copy-only edit is hidden, while a different source edit stays',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const commitOf = (revset: string) => Effect.map(jj.text(['log', '--no-graph', '-r', revset, '-T', 'commit_id'], { cwd: root }), id => id.trim())
+        const write = (file: string, text: string) =>
+          Effect.gen(function* () {
+            const full = path.join(root, file)
+            yield* fs.makeDirectory(path.dirname(full), { recursive: true })
+            yield* fs.writeFileString(full, text)
+          })
+
+        // Candidate work only edits src/app.ts; the copy on main also folds a regenerated page and a VISION edit.
+        yield* jj.text(['new', 'main', '-m', 'feat: app change'], { cwd: root })
+        yield* write('src/app.ts', 'one\n')
+        yield* jj.text(['bookmark', 'create', 'work', '-r', '@'], { cwd: root })
+        const work = yield* commitOf('work')
+        yield* jj.text(['new', 'main', '-m', 'feat: app change'], { cwd: root })
+        yield* write('src/app.ts', 'one\n')
+        yield* write('docs/reference/commands.md', 'generated copy\n')
+        yield* write('VISION.md', 'vision copy\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+
+        // A second candidate edits a source path differently from the copy that shares its title: it stays to land.
+        yield* jj.text(['new', 'main', '-m', 'fix: other change'], { cwd: root })
+        yield* write('src/app.ts', 'two\n')
+        yield* jj.text(['bookmark', 'create', 'other', '-r', '@'], { cwd: root })
+        const other = yield* commitOf('other')
+        yield* jj.text(['new', 'main', '-m', 'fix: other change'], { cwd: root })
+        yield* write('src/app.ts', 'three\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new', 'main'], { cwd: root })
+
+        const hidden = yield* kernel.invoke(vcsLog, { root })
+        const hiddenIds = hidden.revisions.map(revision => revision.commitId)
+        assert.notInclude(hiddenIds, work)
+        assert.include(hiddenIds, other)
+        const shown = yield* kernel.invoke(vcsLog, { root, hideLanded: false })
+        assert.include(
+          shown.revisions.map(revision => revision.commitId),
+          work,
+        )
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
     'git: the commits the remote trunk already holds are hidden by default, and `hideLanded: false` lists them again',
     () =>
       Effect.gen(function* () {

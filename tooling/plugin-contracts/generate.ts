@@ -1,3 +1,4 @@
+import { contractLoadersFile } from '@notrecode/runtime-contracts/generated-paths'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 
 /**
@@ -25,7 +26,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
  */
 
 /** The file this generator owns. `regen` writes it; nobody edits it. */
-export const contractLoadersFile = 'apps/cli/src/contract-loaders.gen.ts'
+export { contractLoadersFile }
 
 /** One module whose operations `notre ops` lists, in the order the kernel arranges them. */
 export interface ContractModule {

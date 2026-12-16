@@ -86,13 +86,13 @@ its argv and delegates, so the deployed lander copy keeps working.
 
 Exit codes: `0` resolved (written to `<output>`), `1` a real conflict with nothing written and **three lines** on stdout
 (the path, the keys or the region, and the side to look at), `3` take main's content (written) and regenerate it — the
-path is one `tooling/regen/generated.ts` owns.
+path is one `@notrecode/runtime-contracts/generated-paths` names.
 
 Rules, first match wins:
 
 | Path                                                               | Verdict                                                                                                                                                                                                                                                                                           |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a `tooling/regen/generated.ts` path                                | main's copy, then `regen` (exit 3)                                                                                                                                                                                                                                                                |
+| a `@notrecode/runtime-contracts/generated-paths` generated path    | main's copy, then `regen` (exit 3)                                                                                                                                                                                                                                                                |
 | `*.png`, `*.webp`, `*.snap`, `apps/web/artifacts/capture-stamps/*` | main's copy (exit 0, nothing to run)                                                                                                                                                                                                                                                              |
 | `apps/web/artifacts/capture-stamps.json`                           | keys merged, the line's changed stamp winning                                                                                                                                                                                                                                                     |
 | `*.md`                                                             | keyed union: table rows by their first cell, list items and headings by their text; a key both sides changed differently, or a delete against an edit, is a conflict naming it; a number both sides allocated to a new entry is renumbered on the line's side (main's numbering is authoritative) |

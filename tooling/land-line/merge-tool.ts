@@ -39,8 +39,7 @@ const program = Effect.gen(function* () {
       hint: 'Run it through land-line.sh, which passes jj resolve --tool its $base $left $right $output $path.',
     })
   const sides = { base: yield* fs.readFileString(basePath), main: yield* fs.readFileString(mainPath), line: yield* fs.readFileString(linePath) }
-  const generated = yield* ConflictResolver.generatedPathsUnder(yield* fs.realPath('.'))
-  const outcome = yield* ConflictResolver.decide({ sides, path, generated, takeMainResolves: true })
+  const outcome = yield* ConflictResolver.decide({ sides, path, takeMainResolves: true })
   if (outcome.text !== undefined) yield* fs.writeFileString(outputPath, outcome.text)
   if (outcome.code !== 0)
     return yield* new NotResolvable({

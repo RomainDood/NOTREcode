@@ -73,9 +73,9 @@ diff and files are unchanged (it skips with a line on stderr outside a jj worksp
    (`jj workspace list` names the holder).
 4. **Rebase.** `jj rebase -s roots(main@origin..tip) -d main@origin`, verified: `main@origin` is an ancestor of the tip,
    and a stack that was not already there has a new commit id. A no-op rebase still refuses if the stack is not on main.
-5. **Generated files.** In every commit of the stack, each path from [`generated.ts`](./generated.ts) that conflicts is
-   restored from `main@origin`: generated files never come from a merge. Any conflict left is a real one: exit 2, with the
-   file list and the commit that owns it.
+5. **Generated files.** In every commit of the stack, each path `@notrecode/runtime-contracts/generated-paths` names that
+   conflicts is restored from `main@origin`: generated files never come from a merge. Any conflict left is a real one:
+   exit 2, with the file list and the commit that owns it.
 6. **Checkout.** `jj new <tip>`, verified: `@-` is the tip and the working copy is empty (a failed checkout leaves the old
    tree on disk — the silent revert the shell script once recorded).
 7. **Regenerate.** `node --run regen` (a tip without a `regen` script, such as an older stack, runs
@@ -124,13 +124,12 @@ selector, so a lead can compare the two.
 
 ## Files
 
-| File           | What it owns                                                                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.ts`      | the entry: args, lock, pipeline order, the JSON step lines and the summary                                                                                                                        |
-| `jj.ts`        | every jj read and write, each write with its postcondition; the stages (`prepareStack`, `rebaseStack`, `restoreGenerated`, `checkoutTip`, `foldRegeneratedOutput`, `setBookmark`, `verifyPushed`) |
-| `queue.ts`     | the lock and its FIFO queue                                                                                                                                                                       |
-| `gates.ts`     | gate definitions with the paths each reads, the process runner, path-based reuse of a finished run, vitest report parsing, flake classification                                                   |
-| `generated.ts` | the generated paths, from `tooling/regen/generated.ts`, plus the recorded evidence paths                                                                                                          |
+| File       | What it owns                                                                                                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main.ts`  | the entry: args, lock, pipeline order, the JSON step lines and the summary                                                                                                                        |
+| `jj.ts`    | every jj read and write, each write with its postcondition; the stages (`prepareStack`, `rebaseStack`, `restoreGenerated`, `checkoutTip`, `foldRegeneratedOutput`, `setBookmark`, `verifyPushed`) |
+| `queue.ts` | the lock and its FIFO queue                                                                                                                                                                       |
+| `gates.ts` | gate definitions with the paths each reads, the process runner, path-based reuse of a finished run, vitest report parsing, flake classification                                                   |
 
 Tests: `test/land.system.test.ts` runs the pipeline against throwaway colocated jj repos with a local bare Git remote
 (never the real one), proves each refusal, and guards repository pinning (`acts only on the repository it was given`,

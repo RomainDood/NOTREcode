@@ -1,6 +1,6 @@
 import { Console, Duration, Effect, FileSystem, Path, Schema, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { isGeneratedPath, isRegeneratedPath } from './generated.ts'
+import { isGeneratedPath, isRegeneratedPath } from '@notrecode/runtime-contracts/generated-paths'
 
 /**
  * Every jj write the land pipeline makes goes through `write`: it fails on a non-zero exit, on an error line on stderr,

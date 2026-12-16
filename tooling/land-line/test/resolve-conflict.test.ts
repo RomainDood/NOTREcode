@@ -8,8 +8,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * writes, and the keys its three-line refusal names. Every fixture is a real refusal from `landq/ledger.tsv`, cut to
  * the rows or lines that conflicted (the `expect.json` `source` names the ledger sequence and the line).
  *
- * Each case spawns the CLI because the exit code IS the contract; the CLI also reads the generated-path list from the
- * checkout it runs in, which is what makes `docs/reference/…` take main's side.
+ * Each case spawns the CLI because the exit code IS the contract; the shared generated-path predicate is what makes
+ * `docs/reference/…` take main's side.
  */
 const timeout = 60_000
 const resolver = new URL('../resolve-conflict.ts', import.meta.url).pathname

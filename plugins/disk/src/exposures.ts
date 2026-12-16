@@ -95,4 +95,10 @@ export const diskExposureEntries = [
     render: { _tag: 'Text', lines: ['added {root.label} ({root.path}); the next walk measures it'] },
   },
   { _tag: 'Internal', operation: 'disk.roots', reason: 'seam: the plugins that own a root contribute it; an agent asks `disk.usage` instead' },
+  {
+    _tag: 'Internal',
+    operation: 'disk.liveness',
+    reason: 'seam: leftovers and the disk preview ask whether a measured folder is in use by a process or a recent write',
+  },
+  { _tag: 'Internal', operation: 'disk.sizes', reason: 'seam: leftovers reads the bytes the last disk walk measured, with its age' },
 ] satisfies ReadonlyArray<Exposure>

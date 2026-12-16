@@ -90,5 +90,9 @@ export const planExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: plansExtend.id, cli: { positional: ['id'] }, render: { _tag: 'Text', lines: [planLine] } },
   { _tag: 'Tool', operation: plansApprove.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: [planLine] } },
   { _tag: 'Tool', operation: plansReject.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: [planLine] } },
-  { _tag: 'Tool', operation: plansWatch.id },
+  {
+    _tag: 'Internal',
+    operation: plansWatch.id,
+    reason: 'subscription: an open plan follows its runs live; plans.get and plans.list are the exposed reads',
+  },
 ]

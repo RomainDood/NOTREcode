@@ -16,7 +16,9 @@ import { CredentialKind, CredentialTransfer } from './provision-policy.ts'
 const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** `prv_` and 16 characters of Crockford base32, like a drop id: short enough to read out, never a credential. */
-const ProvisionReceiptId = Schema.String.check(Schema.isPattern(/^prv_[0-9a-hjkmnp-tv-z]{16}$/))
+const ProvisionReceiptId = Schema.String.check(Schema.isPattern(/^prv_[0-9a-hjkmnp-tv-z]{16}$/)).annotate({
+  description: 'The provisioning receipt id (`prv_…`), as accounts.provision.plan prints it.',
+})
 type ProvisionReceiptId = typeof ProvisionReceiptId.Type
 
 /** A secret alias on the target machine (`secret:ALIAS` without the scheme). */
@@ -25,8 +27,10 @@ type SecretAlias = typeof SecretAlias.Type
 
 /** The enrolled machine a credential goes to: one this installation paired, named by the id `devices.list` prints. */
 const ProvisionTarget = Schema.Struct({
-  kind: Schema.Literal('device'),
-  deviceId: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
+  kind: Schema.Literal('device').annotate({ description: 'The kind of target; `device` is the only kind today.' }),
+  deviceId: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({
+    description: 'The enrolled device id, as `notre devices list` prints it.',
+  }),
 })
 type ProvisionTarget = typeof ProvisionTarget.Type
 
@@ -182,7 +186,12 @@ export const accountsProvisionApprove = defineOperation({
   kind: 'mutation',
   description:
     "The installation owner's one approval of a provisioning plan, bound to the digest the plan answered: a plan whose account, target, destination or lifetime changed is not what the owner read and is refused. An agent, and a paired device calling with its own grant, are refused. Runs only when the user asked.",
-  input: Schema.Struct({ receipt: ProvisionReceiptId, digest: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)) }),
+  input: Schema.Struct({
+    receipt: ProvisionReceiptId,
+    digest: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)).annotate({
+      description: 'The plan’s SHA-256 digest, as accounts.provision.plan answered it.',
+    }),
+  }),
   output: ProvisionReceipt,
   error: ProvisionFailure,
 })
@@ -219,7 +228,7 @@ export const accountsProvisionRevoke = defineOperation({
   input: Schema.Struct({
     receipt: ProvisionReceiptId,
     confirm: Schema.Literal(true),
-    reason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+    reason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))).annotate({ description: 'Why it is withdrawn, shown in the receipt.' }),
   }),
   output: ProvisionReceipt,
   error: ProvisionFailure,
@@ -235,8 +244,8 @@ export const accountsProvisionList = defineOperation({
   description:
     'The provisioning receipts: which account was planned for which machine, how it would travel, where it would land, what state it reached and who approved it. Owner only — a receipt names accounts and machines. Never a credential or a secret value.',
   input: Schema.Struct({
-    state: Schema.optionalKey(ProvisionState),
-    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+    state: Schema.optionalKey(ProvisionState).annotate({ description: 'Only receipts in this state.' }),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))).annotate({ description: 'How many receipts; default 20.' }),
   }),
   output: ProvisionReceipts,
   error: ProvisionFailure,

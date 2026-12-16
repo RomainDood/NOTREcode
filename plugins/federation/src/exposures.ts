@@ -70,7 +70,11 @@ export const federationExposures: ReadonlyArray<Exposure> = [
   },
   { _tag: 'Tool', operation: 'peers.operations', cli: { capabilities: [] } },
   { _tag: 'Tool', operation: 'peers.call' },
-  { _tag: 'Tool', operation: 'peers.watch' },
+  {
+    _tag: 'Internal',
+    operation: 'peers.watch',
+    reason: 'subscription: shared peer resources stream their changes to the views that follow them; the unary peers reads are the exposed tools',
+  },
   { _tag: 'Internal', operation: 'peers.ask', reason: 'a signed resource-free peer call; discovery and pre-move probes use it, never people' },
   { _tag: 'Internal', operation: 'peers.offers', reason: 'served to peers; people and agents reach it through peers.discover' },
   {
@@ -117,7 +121,11 @@ export const federationExposures: ReadonlyArray<Exposure> = [
     cli: { path: ['agents', 'remote', 'run'], positional: ['agent'] },
     render: { _tag: 'Text', lines: [{ status: 'run {runId} {state} on {thread}' }, '[[{reply}]]'] },
   },
-  { _tag: 'Tool', operation: 'federation.agents.remote.events', cli: { path: ['agents', 'remote', 'events'], positional: ['agent', 'runId'] } },
+  {
+    _tag: 'Internal',
+    operation: 'federation.agents.remote.events',
+    reason: 'subscription: a remote agent run streams its events to the command that follows it; remote run reads are the exposed tools',
+  },
   {
     _tag: 'Tool',
     operation: 'workers.remote.describe',
@@ -199,4 +207,34 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'resources.resolve', reason: 'federation peer routing lookup the remote thread client runs' },
 
   { _tag: 'Internal', operation: 'revocations.accept', reason: 'federation peer protocol: the owner pushes revocations to the host' },
+
+  {
+    _tag: 'Internal',
+    operation: 'peers.thread.fork',
+    reason: 'peer call under its own peers.thread.fork grant: forks a shared thread on its host; sharing a thread does not include it',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'peers.thread.lineageRead',
+    reason: 'peer call under its own peers.thread.lineageRead grant: reads a shared thread’s parent on its host',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'peers.thread.lineageLink',
+    reason: 'peer call under its own peers.thread.lineageLink grant: records a shared thread’s parent on its host',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'peers.events.watch',
+    reason: 'subscription: a peer’s subscription to one resource’s invalidations under its own peers.events.watch grant',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'federation.events.watch',
+    reason: 'subscription: a shared thread’s invalidations stream to the peers that hold it',
+  },
 ]

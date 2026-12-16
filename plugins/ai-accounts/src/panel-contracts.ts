@@ -36,7 +36,10 @@ export const accountsMove = defineOperation({
   exposure: ['admin'],
   description:
     'Moves an account one place earlier or later among the accounts of its kind: the order routing tries them in under the priority strategy and the order the accounts panel lists them in. Reverse with the other direction. Runs only when the user asked.',
-  input: Schema.Struct({ account: AccountId, direction: Schema.Literals(['earlier', 'later']) }),
+  input: Schema.Struct({
+    account: AccountId,
+    direction: Schema.Literals(['earlier', 'later']).annotate({ description: 'Move the account one place earlier or later among its kind.' }),
+  }),
   output: Schema.Array(Account),
   error: AccountsError,
 })
@@ -104,25 +107,27 @@ const ModelName = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._
 export const AccountModelSettingsChange = Schema.Struct({
   account: AccountId,
   /** true: use the provider defaults (customizations are kept, paused); false: this account's own settings apply. */
-  inherit: Schema.optionalKey(Schema.Boolean),
+  inherit: Schema.optionalKey(Schema.Boolean).annotate({ description: '`true`: use the provider defaults; `false`: this account’s own settings apply.' }),
   /** The account-wide effort; null: Auto. */
-  defaultEffort: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  defaultEffort: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({ description: 'The account-wide reasoning effort; `null`: Auto.' }),
   /** The model the per-model fields below change, as accounts.modelSettings lists it. */
-  model: Schema.optionalKey(ModelName),
-  shown: Schema.optionalKey(Schema.Boolean),
-  favorite: Schema.optionalKey(Schema.Boolean),
+  model: Schema.optionalKey(ModelName).annotate({ description: 'The model the per-model fields change, as accounts.modelSettings lists it.' }),
+  shown: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Show the model in the picker (`true`) or hide it (`false`).' }),
+  favorite: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Star the model (`true`) or unstar it (`false`).' }),
   /** One of the model's efforts; null: Auto. */
-  effort: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  effort: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({ description: 'One of the model’s efforts; `null`: Auto.' }),
   /** A cap in tokens below the catalog's window; null: the catalog's window. */
-  contextWindow: Schema.optionalKey(Schema.NullOr(Tokens)),
+  contextWindow: Schema.optionalKey(Schema.NullOr(Tokens)).annotate({
+    description: 'A cap in tokens below the catalog’s window; `null`: the catalog’s window.',
+  }),
   /** Moves `model` one place in this account's order. */
-  move: Schema.optionalKey(Schema.Literals(['up', 'down'])),
+  move: Schema.optionalKey(Schema.Literals(['up', 'down'])).annotate({ description: 'Moves `model` one place in this account’s order.' }),
   /** A model id the catalog does not return, offered for this account from now on. */
-  addModel: Schema.optionalKey(ModelName),
+  addModel: Schema.optionalKey(ModelName).annotate({ description: 'A model id the catalog does not return, offered for this account from now on.' }),
   /** A model added by hand, removed again. */
-  removeModel: Schema.optionalKey(ModelName),
+  removeModel: Schema.optionalKey(ModelName).annotate({ description: 'A model added by hand, removed again.' }),
   /** true: show every model in the picker; false: hide them all. */
-  showAll: Schema.optionalKey(Schema.Boolean),
+  showAll: Schema.optionalKey(Schema.Boolean).annotate({ description: '`true`: show every model in the picker; `false`: hide them all.' }),
 })
 export type AccountModelSettingsChange = typeof AccountModelSettingsChange.Type
 
@@ -156,7 +161,7 @@ export const accountsRecovery = defineOperation({
   exposure: ['ui'],
   description:
     'The enabled accounts routing skips right now and how each recovers: spent ones with the reset that frees them, signed-out ones with the sign-in to run. `account` narrows to one. Reads stored state only; no CLI runs.',
-  input: Schema.Struct({ account: Schema.optionalKey(AccountId) }),
+  input: Schema.Struct({ account: Schema.optionalKey(AccountId).annotate({ description: 'Only this account’s recovery row.' }) }),
   output: Schema.Array(RecoveryEntry),
   error: AccountsError,
 })

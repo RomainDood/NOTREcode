@@ -74,5 +74,41 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'server.ownerToken',
+    render: { _tag: 'Text', lines: ['{minted|yes:minted}{minted|no:existing} owner token for {participant.id}\t{token}'] },
+  },
+
+  {
+    _tag: 'View',
+    operation: 'serve.restartFailure',
+    reason: 'page-only: the web Update panel reads the last failed restart to show what the next server printed; serve.restart is the action',
+  },
+
+  {
+    _tag: 'View',
+    operation: 'http.streams',
+    reason: 'page-only: the web app reads the plugin HTTP streams it mounts on its origin and their input fields; not an operator command',
+  },
+
   { _tag: 'Internal', operation: 'notify.reconcile', reason: 'producer seam: plugins page a snapshot of their open notifications through Notify' },
+
+  {
+    _tag: 'Internal',
+    operation: 'server.session',
+    reason: 'shared server protocol: the CLI attach, detach and thin REPL clients subscribe to the daemon; not a tool',
+  },
+
+  { _tag: 'Internal', operation: 'server.bind', reason: 'shared server protocol: the CLI attach binds a thread to a terminal session' },
+
+  { _tag: 'Internal', operation: 'server.detach', reason: 'shared server protocol: the CLI detach keeps its runs running after the terminal closes' },
+
+  { _tag: 'Internal', operation: 'server.drain', reason: 'shared server protocol: `notre server stop` drains the daemon' },
+
+  { _tag: 'Internal', operation: 'server.reload', reason: 'shared server protocol: `notre server reload` boots one project runtime again' },
+
+  { _tag: 'Internal', operation: 'server.unload', reason: 'shared server protocol: `notre server unload` closes one project runtime' },
+
+  { _tag: 'Internal', operation: 'server.info', reason: 'shared server protocol: `notre server status` and an attach read the daemon’s project list' },
 ]

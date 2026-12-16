@@ -184,9 +184,9 @@ const ExecutionBinding = Schema.Struct({
 })
 
 export const ThreadModelRoute = Schema.Struct({
-  model: ModelId,
-  account: Schema.NullOr(Schema.NonEmptyString),
-  effort: Schema.NullOr(ReasoningEffort),
+  model: ModelId.annotate({ description: 'The model id the automation runs, as `notre models list` prints it.' }),
+  account: Schema.NullOr(Schema.NonEmptyString).annotate({ description: 'The account id to run as; `null` lets routing pick.' }),
+  effort: Schema.NullOr(ReasoningEffort).annotate({ description: 'Reasoning effort; `null` leaves it to the model default.' }),
 })
 export type ThreadModelRoute = typeof ThreadModelRoute.Type
 
@@ -515,7 +515,10 @@ export const agentThreadRoute = defineOperation({
   kind: 'mutation',
   description:
     "Gives a thread the route its automation (a goal, a trigger, a plan) runs on, before that automation is created: `route` when the call names one, else the thread's own, else its creator's: a person's Use for new threads, the route an agent's own turn runs on. An MCP client names one or uses the thread's. Saved as the thread's `agent-loop.modelRoute`; refused with TurnRouteMissing when nothing resolves.",
-  input: Schema.Struct({ threadId: Schema.String, route: Schema.optionalKey(ThreadModelRoute) }),
+  input: Schema.Struct({
+    threadId: Schema.String.annotate({ description: 'Thread id the automation belongs to.' }),
+    route: Schema.optionalKey(ThreadModelRoute).annotate({ description: 'The route to record; omitted keeps the thread’s own or its creator’s.' }),
+  }),
   output: Schema.Struct({
     source: ThreadRouteSource,
     /** Null when the thread runs its own agent, whose model the turn takes. */

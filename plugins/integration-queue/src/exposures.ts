@@ -41,9 +41,9 @@ export const exposures = exposeTools({
       },
     },
     {
-      _tag: 'Tool',
+      _tag: 'Internal',
       operation: integrationsWatch.id,
-      render: { _tag: 'Text', lines: [entryLine] },
+      reason: 'subscription: `notre integrations watch` and the queue views follow the line as it changes; integrations.list is the exposed read',
     },
     ...landingExposureEntries,
   ],

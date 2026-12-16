@@ -96,6 +96,26 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'processes.statusLines',
     reason: 'status rows: `notre status` reads them through ui.statusItems; processes.list is the exposed read',
   },
+
+  {
+    _tag: 'Internal',
+    operation: 'processes.scratchDeclare',
+    reason: 'portal move seam: a managed process declares how its own state follows it to another machine',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'processes.scratchPark',
+    reason: 'portal move seam: the portals plugin parks a process’s declared data before moving its route',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'processes.scratchRestore',
+    reason: 'portal move seam: the portals plugin restores a parked process under a new move epoch before moving its route',
+  },
+
+  { _tag: 'Internal', operation: 'processes.scratchList', reason: 'portal move seam: what a portal move trusts before it moves a route' },
 ]
 
 /**

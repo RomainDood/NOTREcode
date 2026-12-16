@@ -25,7 +25,11 @@ export const exposures = whenLoaded(
       { _tag: 'Tool', operation: commentsList.id, cli: { positional: threadArgument, capabilities: [] }, render: comments },
       { _tag: 'Tool', operation: commentsAdd.id, cli: { positional: threadArgument }, render: one },
       { _tag: 'Tool', operation: commentsResolve.id, cli: { positional: threadArgument }, render: one },
-      { _tag: 'Tool', operation: commentsWatch.id },
+      {
+        _tag: 'Internal',
+        operation: commentsWatch.id,
+        reason: 'subscription: a thread’s message discussion follows its comments as they change; comments.list is the exposed read',
+      },
     ],
   }),
 )

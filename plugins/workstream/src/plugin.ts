@@ -286,6 +286,40 @@ const exposures = exposeTools({
       operation: workstreamAsksMerge.id,
       render: { _tag: 'Text', lines: ['{merged.text} → {canonical.text}'] },
     },
+    {
+      _tag: 'Tool',
+      operation: 'workstream.proposals',
+      render: {
+        _tag: 'Text',
+        lines: [
+          {
+            each: '',
+            lines: ['{backend}\t{id}\t{field}\t{state}\t{remoteVersion|default:-}'],
+            empty: 'no tracker edit is waiting for a decision.',
+          },
+        ],
+      },
+    },
+    {
+      _tag: 'Internal',
+      operation: 'workstream.backend.pull',
+      reason: 'tracker backend seam: one registered backend reads a page of its objects for workstream.sync',
+    },
+    {
+      _tag: 'Internal',
+      operation: 'workstream.backend.write',
+      reason: 'tracker backend seam: one registered backend sends one frozen write from workstream.sync',
+    },
+    {
+      _tag: 'Internal',
+      operation: 'workstream.intake',
+      reason: 'tracker sync seam: workstream.sync writes the waiting tracker edits into work files as proposals',
+    },
+    {
+      _tag: 'Internal',
+      operation: 'workstream.syncAfterLanding',
+      reason: 'landing hook seam: a landing asks the tracker sync to run for the window it pushed; a backend failure is only a warning',
+    },
   ],
 })
 

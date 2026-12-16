@@ -54,7 +54,13 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
     },
   },
 
-  { _tag: 'Tool', operation: 'plugins.outcomes' },
+  {
+    _tag: 'Internal',
+    operation: 'plugins.outcomes',
+    reason: 'subscription: the plugin history views and triggers follow install and revert outcomes as they land; plugins.history is the exposed read',
+  },
+
+  { _tag: 'Tool', operation: 'plugins.forget' },
 
   {
     _tag: 'Tool',
@@ -71,4 +77,6 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
       ],
     },
   },
+
+  { _tag: 'Tool', operation: 'plugins.installRequirements' },
 ]

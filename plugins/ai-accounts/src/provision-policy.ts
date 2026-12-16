@@ -17,7 +17,9 @@ export type CredentialKind = typeof CredentialKind.Type
 
 /** How a credential may reach another machine. Absent from the policy means neither. */
 const credentialTransfers = ['copy', 'relay'] as const
-export const CredentialTransfer = Schema.Literals(credentialTransfers)
+export const CredentialTransfer = Schema.Literals(credentialTransfers).annotate({
+  description: '`copy` moves the credential itself; `relay` makes the target sign in with its own CLI. Both are named, never defaulted.',
+})
 export type CredentialTransfer = typeof CredentialTransfer.Type
 
 /** `refuse` is the decision for a pair the policy does not name: deny by default, never a fallback to `copy`. */

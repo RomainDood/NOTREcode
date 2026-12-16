@@ -43,6 +43,21 @@ export const dropBuiltin = {
             readInput: { box: 'inbox' },
             watch: dropWatch.id,
           },
+          {
+            _tag: 'Internal',
+            operation: 'drop.channel.deliver',
+            reason: 'channel seam: drop.send hands one authorized drop to the plugin that delivers its channel (Taildrop, for one)',
+          },
+          {
+            _tag: 'Internal',
+            operation: 'drop.peer.deliver',
+            reason: 'inbound federation seam: the peer allowlist admits it for another installation’s signed hand-over; never a tool of its own',
+          },
+          {
+            _tag: 'Internal',
+            operation: 'drop.outbox.drain',
+            reason: 'drop delivery seam: this installation’s outbox retries queued peer drops on its own schedule',
+          },
         ],
       }),
     )

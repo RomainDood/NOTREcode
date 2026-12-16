@@ -81,6 +81,62 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'threads.mark',
+    cli: { capabilities: [], positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: ['{thread}\tpinned {pinned|yes:yes}{pinned|no:no}\tdone {done|yes:yes}{done|no:no}[[\tsnoozed until {snoozedUntil|time}]]'],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'threads.facts',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'facts',
+          lines: ['{thread}\t{state}{pinned|yes:\tpinned}{done|yes:\tdone}{unread|yes:\tunread}[[\t{snoozedUntil|time}]]'],
+        },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'threads.counts',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: ['all {all} · archived {archived} · pinned {pinned} · done {done} · unread {unread} · working {working} · attention {attention}'],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'threads.seen',
+    cli: { capabilities: [], positional: [threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['{thread}\t{seq}[[\t{at|time}]]'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'threads.seenMany',
+    cli: { capabilities: [] },
+    render: { _tag: 'Text', lines: [{ each: 'seen', lines: ['{thread}\t{seq}[[\t{at|time}]]'] }] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'threads.see',
+    cli: { capabilities: [], positional: [threadArgument('thread'), 'seq'] },
+    render: { _tag: 'Text', lines: ['{thread}\t{seq}[[\t{at|time}]]'] },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'threads.purgeable',
     cli: { capabilities: [] },
     render: {
@@ -246,6 +302,13 @@ export const entries: ReadonlyArray<Exposure> = [
   },
 
   { _tag: 'Internal', operation: 'threads.link', reason: 'lineage seam: delegation and handoff record a thread’s parent; threads.tree is the exposed read' },
+
+  {
+    _tag: 'Internal',
+    operation: 'threads.placementFacts',
+    reason:
+      'Internal to `threads.counts`: every unarchived thread’s placement facts in one read per plugin; threads.counts and threads.facts are the exposed reads',
+  },
 
   {
     _tag: 'Internal',

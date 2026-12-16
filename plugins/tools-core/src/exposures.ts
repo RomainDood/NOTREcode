@@ -62,6 +62,33 @@ export const entries: ReadonlyArray<Exposure> = [
   },
 
   {
+    _tag: 'Tool',
+    operation: 'fs.browseRoots',
+    render: { _tag: 'Text', lines: ['home\t{home}', { each: 'volumes', lines: ['{name}\t{path}'] }] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'fs.open',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{path}\t{kind}[[ · {bytes} bytes]]{truncated|yes: · truncated}',
+        { each: 'entries', lines: ['  {name}\t{type}'] },
+        { when: '{kind|map:file=1,text=1}', lines: ['{text|head:400}'] },
+      ],
+    },
+  },
+
+  { _tag: 'Tool', operation: 'workspace.readRoots', render: { _tag: 'Text', lines: ['{roots|join: }'] } },
+
+  {
+    _tag: 'Internal',
+    operation: 'shell.environment',
+    reason: 'shell seam: the shell tool and terminal sessions read their starting environment, which names unredacted variables; it stays in-process',
+  },
+
+  {
     _tag: 'Internal',
     operation: 'shell.run',
     reason: 'agent tool scoped to a thread workspace; a person uses their shell (`notre processes start` for long-running ones)',

@@ -94,6 +94,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'inbox.threadCounts',
+    reason: 'Internal to `threads.facts`: how many unread inbox rows the caller holds per thread, in one grouped read; not a tool of its own',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'inbox.readCommitted',
     reason: 'internal to the inbox plugin: the reads it committed, settled by finalize taps; inbox.markRead is the exposed write',
   },

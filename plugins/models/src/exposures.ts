@@ -46,6 +46,36 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'models.fallbacks.get',
+    render: { _tag: 'Text', lines: [{ each: '', lines: ['{.}'], empty: 'no fallback chain is configured.' }] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'models.fallbacks.set',
+    render: { _tag: 'Text', lines: [{ each: '', lines: ['{.}'], empty: 'no fallback chain is configured.' }] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'models.route.get',
+    render: { _tag: 'Text', lines: ['{model|default:(none)}[[ · {account}]][[ · {effort}]]'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'models.route.set',
+    render: { _tag: 'Text', lines: ['{model|default:(none)}[[ · {account}]][[ · {effort}]]'] },
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'models.list.render',
+    reason: 'render formatter: models.list names it as its Formatter so every channel prints the same lines; not a command of its own',
+  },
+
   { _tag: 'Internal', operation: 'models.invoke', reason: 'stream that spends money per call: people reach models through chat, agents through agent.run' },
 
   {

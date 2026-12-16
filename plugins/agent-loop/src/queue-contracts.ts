@@ -45,7 +45,7 @@ export const agentQueueList = defineOperation({
   kind: 'query',
   exposure: ['ui', 'guest'],
   description: "The thread's queued messages, oldest first: what is sent, one per turn, after the turn that runs now completes. Read-only.",
-  input: Schema.Struct({ threadId: Schema.String }),
+  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id whose queue is read.' }) }),
   output: Schema.Struct({ messages: Schema.Array(QueuedMessage), paused: Schema.Boolean }),
   error: QueueFailure,
 })
@@ -57,8 +57,8 @@ export const agentQueueAdd = defineOperation({
   description:
     'Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes. It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, or `failed` with the reason). Runs only when the user asked.',
   input: Schema.Struct({
-    threadId: Schema.String,
-    text: Schema.String,
+    threadId: Schema.String.annotate({ description: 'Thread id whose queue takes the message.' }),
+    text: Schema.String.annotate({ description: 'The message text to queue.' }),
     /** Pictures and files sent with the text, as the composer attaches them (`AttachmentRef` parts). */
     attachments: Schema.optionalKey(Schema.Array(MessagePart)),
     clientId: Schema.optionalKey(
@@ -78,7 +78,10 @@ export const agentQueueRemove = defineOperation({
   exposure: ['ui', 'guest'],
   description:
     'Removes one queued message before it is sent and answers it (`removed`), so an edit can put its text back in the composer; `removed: null` when it was already sent or removed. Runs only when the user asked.',
-  input: Schema.Struct({ threadId: Schema.String, id: Schema.String }),
+  input: Schema.Struct({
+    threadId: Schema.String.annotate({ description: 'Thread id holding the queued message.' }),
+    id: Schema.String.annotate({ description: 'Queued message id, as agent.queue.list prints it.' }),
+  }),
   output: Schema.Struct({ removed: Schema.NullOr(QueuedMessage) }),
   error: QueueFailure,
 })
@@ -89,7 +92,11 @@ export const agentQueueMove = defineOperation({
   exposure: ['ui', 'guest'],
   description:
     "Moves one queued message to `index` in its thread's queue (0 runs first; past the end means last) and answers the new order. `moved: false` when it was already sent or removed. Nothing is sent. Runs only when the user asked.",
-  input: Schema.Struct({ threadId: Schema.String, id: Schema.String, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  input: Schema.Struct({
+    threadId: Schema.String.annotate({ description: 'Thread id holding the queued message.' }),
+    id: Schema.String.annotate({ description: 'Queued message id, as agent.queue.list prints it.' }),
+    index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({ description: 'New position in the queue: 0 runs first, past the end means last.' }),
+  }),
   output: Schema.Struct({ moved: Schema.Boolean, messages: Schema.Array(QueuedMessage) }),
   error: QueueFailure,
 })
@@ -100,7 +107,11 @@ export const agentQueueTransfer = defineOperation({
   exposure: ['ui'],
   description:
     'Moves one queued message to another thread (`toThreadId`), keeping its text, attachments and sender; `moved: null` when it was already sent or removed. A busy thread gets it last in its queue (`drafted: false`); an idle thread gets it in its composer draft (`drafted: true`) and nothing runs until the person sends. Runs only when the user asked.',
-  input: Schema.Struct({ threadId: Schema.String, id: Schema.String, toThreadId: Schema.NonEmptyString }),
+  input: Schema.Struct({
+    threadId: Schema.String.annotate({ description: 'Thread id holding the queued message.' }),
+    id: Schema.String.annotate({ description: 'Queued message id, as agent.queue.list prints it.' }),
+    toThreadId: Schema.NonEmptyString.annotate({ description: 'Thread id that receives the message.' }),
+  }),
   output: Schema.Struct({ moved: Schema.NullOr(QueuedMessage), drafted: Schema.Boolean }),
   error: QueueFailure,
 })
@@ -111,7 +122,10 @@ export const agentQueueSend = defineOperation({
   exposure: ['ui', 'guest'],
   description:
     'Sends one queued message now instead of waiting: as a steer the running turn reads at its next step, or as a new turn when none runs. A message with pictures, files or annotations, or any message for a running turn that reads none until it ends (an external CLI turn), is refused and keeps its place as `queued`: the completion of that turn sends it, and after a stop or a failure Send now does. `sent: null` when it was already sent or removed. Runs only when the user asked.',
-  input: Schema.Struct({ threadId: Schema.String, id: Schema.String }),
+  input: Schema.Struct({
+    threadId: Schema.String.annotate({ description: 'Thread id holding the queued message.' }),
+    id: Schema.String.annotate({ description: 'Queued message id, as agent.queue.list prints it.' }),
+  }),
   output: Schema.Struct({ sent: Schema.NullOr(Schema.Struct({ runId: Schema.String })) }),
   error: QueueFailure,
 })
@@ -122,7 +136,7 @@ export const agentQueuePause = defineOperation({
   exposure: ['ui'],
   description:
     "Pauses a thread's queue: completed turns, the boot recovery and adds leave it alone until it resumes. Send now still sends. Runs only when the user asked.",
-  input: Schema.Struct({ threadId: Schema.String }),
+  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id whose queue is paused.' }) }),
   output: Schema.Struct({ paused: Schema.Boolean }),
   error: QueueFailure,
 })
@@ -133,7 +147,7 @@ export const agentQueueResume = defineOperation({
   exposure: ['ui'],
   description:
     "Resumes a thread's queue and sends its next message once the thread is idle (`sent` names the turn). Send now still sends. Runs only when the user asked.",
-  input: Schema.Struct({ threadId: Schema.String }),
+  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id whose queue resumes.' }) }),
   output: Schema.Struct({ paused: Schema.Boolean, sent: Schema.NullOr(Schema.Struct({ runId: Schema.String })) }),
   error: QueueFailure,
 })

@@ -39,7 +39,11 @@ export const exposures = whenLoaded(
         cli: { positional: threadArgument },
         render: { _tag: 'Text', lines: ['sent to {threadId}\tmessage {messageId|head:8}'] },
       },
-      { _tag: 'Tool', operation: annotationsWatch.id },
+      {
+        _tag: 'Internal',
+        operation: annotationsWatch.id,
+        reason: 'subscription: the annotations panel and thread chips follow drafts and reveals as they change; annotations.list is the exposed read',
+      },
     ],
   }),
 )

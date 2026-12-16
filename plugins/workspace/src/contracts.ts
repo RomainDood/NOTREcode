@@ -1021,7 +1021,7 @@ export const workspacesAutoLand = defineOperation({
   description: `Turns a project's Auto on or off: on, each of its thread workspaces lands on its base by itself through \`workspaces.integrate\` when an agent's turn ends with the project checks passed on that revision and the workspace is ready (described, conflict-free, no question waiting). A workspace whose checks failed or did not run never lands; each landing leaves an inbox entry with how to take it back. Off by default. ${mutates}`,
   input: Schema.Struct({
     project: Schema.String.annotate({ description: 'The project (its absolute path, as `notre workspaces list` prints it).' }),
-    enabled: Schema.Boolean,
+    enabled: Schema.Boolean.annotate({ description: '`true` turns Auto on for the project; `false` turns it off.' }),
   }),
   output: Schema.Struct({ project: Schema.String, enabled: Schema.Boolean }),
   error: Schema.Union([WorkspaceStorageFailure]),

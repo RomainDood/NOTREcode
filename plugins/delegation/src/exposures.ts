@@ -32,5 +32,26 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'delegation.callSubagents',
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'calls', lines: ['{_tag}\t{name|default:-}\t{state|default:-}'], empty: 'no external subagent call was made on this thread.' }],
+    },
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'delegation.settled',
+    reason: 'stream: headless chat and the delegation views follow the subagent tree until quiet; delegation.activity is the exposed read',
+  },
+
   { _tag: 'Internal', operation: 'delegation.report', reason: 'the trigger agent.delegate creates calls it to wake the coordinator' },
+
+  {
+    _tag: 'Internal',
+    operation: 'delegation.childCounts',
+    reason: 'Internal to `threads.facts`: how many subagents each of these threads delegated to, in one grouped read; not a tool of its own',
+  },
 ]

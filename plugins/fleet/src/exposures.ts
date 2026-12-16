@@ -11,4 +11,6 @@ export const entries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'tests.plan' },
 
   { _tag: 'Tool', operation: 'tests.run' },
+
+  { _tag: 'Tool', operation: 'tests.history' },
 ]

@@ -140,6 +140,46 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Tool', operation: 'agent.interrupt' },
 
+  {
+    _tag: 'Tool',
+    operation: 'agent.queue.list',
+    render: {
+      _tag: 'Text',
+      lines: ['paused: {paused|yes:yes}{paused|no:no}', { each: 'messages', lines: ['{id}\t{state}\t{text|firstLine|head:80}'], empty: 'nothing is queued.' }],
+    },
+  },
+
+  { _tag: 'Tool', operation: 'agent.queue.add', render: { _tag: 'Text', lines: ['queued {queued.id}\t{queued.state}\t{queued.text|firstLine|head:80}'] } },
+
+  { _tag: 'Tool', operation: 'agent.queue.remove', render: { _tag: 'Text', lines: ['{removed.id|default:nothing}\tremoved {removed.text|default:}'] } },
+
+  {
+    _tag: 'Tool',
+    operation: 'agent.queue.move',
+    render: {
+      _tag: 'Text',
+      lines: ['moved: {moved|yes:yes}{moved|no:no}', { each: 'messages', lines: ['  {id}\t{state}\t{text|firstLine|head:80}'] }],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'agent.queue.transfer',
+    render: { _tag: 'Text', lines: ['moved {moved.id|default:nothing}[[ into the composer draft]]\t{drafted|yes:yes}{drafted|no:no}'] },
+  },
+
+  { _tag: 'Tool', operation: 'agent.queue.send', render: { _tag: 'Text', lines: ['sent {sent.runId|default:nothing}'] } },
+
+  { _tag: 'Tool', operation: 'agent.queue.pause', render: { _tag: 'Text', lines: ['paused: {paused|yes:yes}{paused|no:no}'] } },
+
+  { _tag: 'Tool', operation: 'agent.queue.resume', render: { _tag: 'Text', lines: ['paused: {paused|yes:yes}{paused|no:no}[[; sent {sent.runId}]]'] } },
+
+  {
+    _tag: 'Tool',
+    operation: 'agent.threadRoute',
+    render: { _tag: 'Text', lines: ['{source}\t{route.model|default:(none)}[[ · {route.account}]][[ · {route.effort}]]'] },
+  },
+
   { _tag: 'Tool', operation: 'context.compact' },
 
   { _tag: 'Internal', operation: 'agent.events', reason: 'subscription: turn progress the REPL, TUI and web views draw; runs.get is the exposed read' },

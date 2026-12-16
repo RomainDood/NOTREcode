@@ -285,7 +285,38 @@ export const entries: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['runs {runs} ({settled} settled, prunable) · held artifacts {heldArtifacts} ({heldBytes} bytes)'] },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'runs.decideMany',
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'outcomes', lines: ['{runId}\t{_tag|default:-}\t{kind|default:-}'], empty: 'no approval was decided.' }],
+    },
+  },
+
   { _tag: 'Internal', operation: 'runs.watch', reason: 'subscription: `notre runs watch` and the run views follow it; tools are unary calls' },
+
+  { _tag: 'Internal', operation: 'runs.driving', reason: 'runtime seam: the shared server’s handoff and project listing read which runs this process drives' },
+
+  { _tag: 'Internal', operation: 'runs.fence', reason: 'run claim seam: a plugin keeping its own state for a run fences each write on the lease epoch' },
+
+  {
+    _tag: 'Internal',
+    operation: 'runs.lease',
+    reason: 'run claim seam: the driver’s claim epoch and lease end, read by plugins that fence writes through runs.fence',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'runs.handover',
+    reason: 'server handoff seam: the draining `notre serve` asks every run it drives to stop at its next step with its lease released',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'runs.reconcile',
+    reason: 'queue seam: a queue that owns runs it started resumes one stranded run, respecting a live lease; never a command',
+  },
 
   { _tag: 'Internal', operation: 'runs.recover', reason: 'boot step: the runtime resumes stranded runs at start' },
 

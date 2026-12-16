@@ -107,6 +107,92 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Tool', operation: 'accounts.declare' },
 
+  {
+    _tag: 'Tool',
+    operation: 'accounts.clearRefusal',
+    render: { _tag: 'Text', lines: ['{account.id}\t{account.displayName}\t{auth.state|default:unchecked}'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'accounts.modelSettings',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{account} · {kind}\tinherits provider defaults: {inherit|yes:yes}{inherit|no:no}',
+        { each: 'models', lines: ['  {id}\t{shown|yes:shown}{shown|no:hidden}\t{effort|default:auto}'] },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'accounts.modelSettings.update',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{account} · {kind}\tinherits provider defaults: {inherit|yes:yes}{inherit|no:no}',
+        { each: 'models', lines: ['  {id}\t{shown|yes:shown}{shown|no:hidden}\t{effort|default:auto}'] },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'accounts.move',
+    render: { _tag: 'Text', lines: [{ each: '', lines: ['{id}\t{kind}\t{displayName}'] }] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'accounts.recovery',
+    render: {
+      _tag: 'Text',
+      lines: [{ each: '', lines: ['{account}\t{kind}\t{state}[[ until {until|time}]]\t{hint}'], empty: 'every enabled account is usable right now.' }],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'accounts.thread',
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'accounts', lines: ['{kind}\t{account}{pinned|yes:\t(pinned)}'], empty: 'no account has routed this thread yet.' }],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'accounts.useForThread',
+    render: { _tag: 'Text', lines: ['{thread}\t{kind}\t{account}{pinned|yes:\tpinned}'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'accounts.working',
+    render: {
+      _tag: 'Text',
+      lines: [{ each: '', lines: ['{account}\t{threads|count:} thread(s)\t{threads|join: }'], empty: 'no account is working on a thread right now.' }],
+    },
+  },
+
+  { _tag: 'Tool', operation: 'accounts.provision.plan' },
+
+  { _tag: 'Tool', operation: 'accounts.provision.approve', destructive: true },
+
+  { _tag: 'Tool', operation: 'accounts.provision.send' },
+
+  { _tag: 'Tool', operation: 'accounts.provision.revoke', destructive: true },
+
+  { _tag: 'Tool', operation: 'accounts.provision.list' },
+
+  {
+    _tag: 'Internal',
+    operation: 'accounts.provision.receive',
+    reason:
+      'peer seam: the receiving machine accepts a sealed provisioning delivery from its federation transport and writes only to this machine\u2019s secret store',
+  },
+
   { _tag: 'Internal', operation: 'accounts.watch', reason: 'subscription: the account views follow it to read again; accounts.list is the exposed read' },
 
   { _tag: 'Internal', operation: 'accounts.markRefused', reason: 'model routing seam: a provider adapter marks an account refused' },
@@ -132,6 +218,42 @@ export const entries: ReadonlyArray<Exposure> = [
       ],
       after: [{ status: 'Use --refresh for public registry metadata; --json shows path evidence, shadowed copies and recovery hints.' }],
     },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'harness.installPlan',
+    render: {
+      _tag: 'Text',
+      lines: [
+        'plan {planId} (expires {expiresAt|time}): `notre harness install --plan-id {planId} --yes` installs the ready rows.',
+        { each: 'targets', lines: ['{provider}\t{state}\t{targetVersion|default:-}'] },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'harness.install',
+    destructive: true,
+    render: { _tag: 'Text', lines: ['plan {planId}: {outcome}'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'harness.updateNow',
+    destructive: true,
+    render: {
+      _tag: 'Text',
+      lines: ['plan {planId}\tfinished {finishedAt|time}', { each: 'outcomes', lines: ['{provider}\t{state}\t{verifiedVersion|default:-}'] }],
+    },
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'harness.versionTargets',
+    reason:
+      'composition seam: each agent runtime lists the harness CLI versions a check reads; argv can carry private configuration, so it is never exposed as a tool',
   },
 
   {
@@ -276,6 +398,54 @@ export const entries: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'models.payers', reason: 'model routing seam: the accounts a route may try, read through models.routes' },
 
   { _tag: 'Internal', operation: 'models.account', reason: 'model routing seam: which account pays for one call (references only)' },
+
+  {
+    _tag: 'Internal',
+    operation: 'peers.accounts.provisionCopy',
+    reason: 'peer call under its own account-provision grant: copies a sealed provisioning delivery onto this machine',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'peers.accounts.deviceLoginStart',
+    reason: 'peer call under its own peers.accounts.deviceLoginStart grant: starts an official CLI sign-in on an account holder',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'peers.accounts.deviceLoginRead',
+    reason: 'peer call under its own peers.accounts.deviceLoginRead grant: reads the code or state of a device sign-in',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'peers.accounts.deviceLoginCancel',
+    reason: 'peer call under its own peers.accounts.deviceLoginCancel grant: cancels a device sign-in on an account holder',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'peers.accounts.holderStatus',
+    reason: 'peer call under its own peers.accounts.holderStatus grant: projected auth status of one account; never a key or profile path',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'peers.accounts.holderQuota',
+    reason: 'peer call under its own peers.accounts.holderQuota grant: projected quota reading of one account; never a key or profile path',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'harness.federatedPlan',
+    reason: 'peer call under the maintenance allowlist: a fleet coordinator plans a remote machine’s harness update',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'harness.federatedUpdate',
+    reason: 'peer call under the maintenance allowlist: a fleet coordinator asks a remote machine to update its own harness CLIs',
+  },
 ]
 
 /** The harness catalog’s ai-accounts rows, moved next to the plugin that owns them (composition wave 6c). */

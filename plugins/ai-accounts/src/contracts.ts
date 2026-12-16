@@ -12,7 +12,9 @@ export const accountKinds = ['claude', 'codex', 'opencode', 'copilot', 'vibe', '
 export const AccountKind = Schema.Literals(accountKinds)
 export type AccountKind = typeof AccountKind.Type
 
-export const AccountId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,62}$/))
+export const AccountId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,62}$/)).annotate({
+  description: 'The account id, as `notre accounts list` prints it.',
+})
 export type AccountId = typeof AccountId.Type
 
 /** `local`, or the id of a fleet worker the account's CLI profile lives on. */
@@ -608,7 +610,7 @@ export const accountsThread = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description: 'The account each kind of turn on `thread` was last routed to (accounts.select with that thread). Read-only; spends nothing.',
-  input: Schema.Struct({ thread: Schema.String }),
+  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id whose last routed account is read.' }) }),
   output: Schema.Struct({ accounts: Schema.Array(Schema.Struct({ kind: AccountKind, account: AccountId, pinned: Schema.Boolean })) }),
   error: AccountsError,
 })
@@ -624,7 +626,11 @@ export const accountsUseForThread = defineOperation({
   exposure: ['admin'],
   description:
     'Makes `account` the one its kind of turns on `thread` run as, under every routing strategy while it is usable; `release: true` with the same account lets routing choose again. Runs only when the user asked.',
-  input: Schema.Struct({ thread: Schema.String, account: AccountId, release: Schema.optionalKey(Schema.Boolean) }),
+  input: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'Thread id the account is pinned on.' }),
+    account: AccountId,
+    release: Schema.optionalKey(Schema.Boolean).annotate({ description: '`true` gives the choice back to routing.' }),
+  }),
   output: Schema.Struct({ thread: Schema.String, kind: AccountKind, account: AccountId, pinned: Schema.Boolean }),
   error: AccountsError,
 })

@@ -17,6 +17,9 @@ import {
   membersRequests,
   membersWithdraw,
   type Org,
+  threadsDecide,
+  threadsRequest,
+  threadsRequests,
   orgsHiringGet,
   orgsHiringSet,
   orgsJoinPolicyGet,
@@ -697,6 +700,27 @@ export const requestsExposures = exposeTools({
           { status: '[[next: an owner runs `notre members decide {id} --allow --yes`]]' },
         ],
       },
+    },
+    {
+      _tag: 'Tool',
+      operation: threadsRequest.id,
+      cli: { positional: ['thread'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['{id}\t{status}\t{thread}\t{minutes} min'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: threadsRequests.id,
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [{ each: 'requests', lines: ['{id}\t{status}\t{thread}\t{createdBy}\t{minutes} min'], empty: 'no share request waits.' }],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: threadsDecide.id,
+      cli: { positional: ['request'], flags: { allow: 'allow' }, capabilities: [] },
+      render: { _tag: 'Text', lines: ['{id}\t{status}\t{thread}'] },
     },
   ],
 })

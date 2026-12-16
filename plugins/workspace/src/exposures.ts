@@ -360,4 +360,91 @@ export const entries: ReadonlyArray<Exposure> = [
     cli: { capabilities: ['tools', 'workspace'] },
     render: { _tag: 'Text', lines: ['{output|chomp|default:undone.}'] },
   },
+
+  {
+    _tag: 'Tool',
+    operation: 'vcs.file',
+    render: {
+      _tag: 'Text',
+      lines: ['{vcs}\t{changeId}\t{path}{binary|yes:\t(binary)}{truncated|yes:\t(truncated)}', '{text|head:800}'],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'vcs.paths',
+    render: {
+      _tag: 'Text',
+      lines: ['{vcs}\t{changeId}\t{present|count} present', { each: 'present', lines: ['  {.}'], empty: 'none of the paths existed at that revision.' }],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.autoLand',
+    render: { _tag: 'Text', lines: ['{project}\tAuto {enabled|yes:on}{enabled|no:off}'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.changes',
+    render: { _tag: 'Text', lines: ['{workspace}\tbase {base}\t{ahead} ahead\t{conflicted} conflicted'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.landAll',
+    destructive: true,
+    render: {
+      _tag: 'Text',
+      lines: ['{project}\t{outcomes|count} outcome(s)', { each: 'outcomes', lines: ['  {thread}\t{outcome}\t{note}'] }],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.landing',
+    render: { _tag: 'Text', lines: [{ each: 'projects', lines: ['{name}\t{project}'], empty: 'no project has thread workspaces yet.' }] },
+  },
+
+  { _tag: 'Tool', operation: 'workspaces.landReady', render: { _tag: 'Text', lines: ['{outcome}\t{note}'] } },
+
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.paths',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{thread}\tbase {base}\t{paths|count} path(s)',
+        { each: 'paths', lines: ['  {path}[[ (was {previousPath})]]'], empty: 'nothing changed against the base.' },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.revision',
+    render: {
+      _tag: 'Text',
+      lines: ['{changeId}\t{commitId}', { each: 'repos', lines: ['  {name}\t{vcs}\t{changeId|default:-}'] }],
+    },
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'workspaces.stack',
+    reason: 'landing gate primitive: the land queue stacks revisions on one scratch bookmark so a single gate run sees them all',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'workspaces.stackDrop',
+    reason: 'landing gate primitive: a gate batch deletes the scratch bookmark a stack was built on, success or failure',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'workspaces.stackLand',
+    reason: 'landing gate primitive: the land queue advances the base bookmark to the one revision its gate proved',
+  },
 ]

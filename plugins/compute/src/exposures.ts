@@ -5,6 +5,7 @@ import {
   computeAdapterDestroy,
   computeAdapterFork,
   computeAdapterForkBatch,
+  computeAdapterProbe,
   computeAdapterStart,
   computeFork,
   computeGet,
@@ -91,6 +92,7 @@ export const computeExposures: ReadonlyArray<Exposure> = [
     reason: "adapter seam: compute.fork calls it once before the copies' durable runs",
   },
   { _tag: 'Internal', operation: computeAdapterFork.id, reason: "adapter seam: compute.fork calls it inside each copy's durable run" },
+  { _tag: 'Internal', operation: computeAdapterProbe.id, reason: 'adapter seam: the compute health probe asks whether a provisioned machine still responds' },
 ]
 
 /** The text rendering a channel uses for a compute operation's output (the hand-written `notre compute` commands too). */

@@ -1,5 +1,5 @@
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
-import { landingDrop, landingEnqueue, landingHistory, landingQueue, landingReorder } from './contracts.ts'
+import { landingDrop, landingEnqueue, landingFleetSetup, landingHistory, landingQueue, landingReorder } from './contracts.ts'
 
 /**
  * What `landing.*` offers each channel, as data: the agent tool, the MCP tool, the generated `notre landing …` command and
@@ -42,4 +42,9 @@ export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingEnqueue.id, cli: { positional: ['id', 'bookmark'] }, render: queueLines },
   { _tag: 'Tool', operation: landingReorder.id, cli: { positional: ['bookmark', 'before'] }, render: queueLines },
   { _tag: 'Tool', operation: landingDrop.id, cli: { positional: ['bookmark'] }, render: queueLines },
+  {
+    _tag: 'View',
+    operation: landingFleetSetup.id,
+    reason: 'page-only: the fleet landing setup form reads the queue and ledger paths it starts from; not a command of its own',
+  },
 ]

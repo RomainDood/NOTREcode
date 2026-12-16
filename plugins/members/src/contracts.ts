@@ -618,8 +618,10 @@ export const threadsRequest = defineOperation({
   input: Schema.Struct({
     thread,
     kind: Schema.optionalKey(ShareRequestKind.annotate({ description: 'What to ask for; `steer` is the only kind today.' })),
-    minutes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
-    note: Schema.optionalKey(Schema.String),
+    minutes: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThan(0)).annotate({ description: 'How long the asked-for rights last; default 60, at most a week.' }),
+    ),
+    note: Schema.optionalKey(Schema.String).annotate({ description: 'Why the caller asks, shown to the decider.' }),
   }),
   output: ShareRequest,
   error: MembersFailure,
@@ -643,8 +645,8 @@ export const threadsDecide = defineOperation({
   description:
     'Answers one request: `allow` issues the time-boxed share the request asked for (threads.share with an `until`), `allow: false` denies it. The thread’s creator, holders of `manage`, owners and admins decide; a request is decided once. Runs only when the user asked.',
   input: Schema.Struct({
-    request: Schema.NonEmptyString,
-    allow: Schema.Boolean,
+    request: Schema.NonEmptyString.annotate({ description: 'The share request id, as `notre threads requests` prints it.' }),
+    allow: Schema.Boolean.annotate({ description: '`true` issues the time-boxed share; `false` denies the request.' }),
     minutes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0)).annotate({ description: 'Overrides the minutes asked for.' })),
   }),
   output: ShareRequest,

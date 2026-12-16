@@ -23,8 +23,8 @@ export type ThreadSort = typeof ThreadSort.Type
 export const ThreadFilter = Schema.Literals(['all', 'working', 'unread', 'done', 'archived'])
 export type ThreadFilter = typeof ThreadFilter.Type
 
-/** How the list groups its rows: DSH's state sections (the default), one group per project, or one per machine. */
-export const ThreadGroup = Schema.Literals(['state', 'project', 'host'])
+/** How the list groups its rows: DSH's state sections (the default), one group per project, one per machine, or none. */
+export const ThreadGroup = Schema.Literals(['state', 'project', 'host', 'none'])
 export type ThreadGroup = typeof ThreadGroup.Type
 
 /**

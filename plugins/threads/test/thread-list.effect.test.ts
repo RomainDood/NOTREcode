@@ -422,6 +422,56 @@ describe('the thread list Unread preset', () => {
   )
 })
 
+describe('the thread list No grouping mode', () => {
+  it.effect('keeps a chosen grouping in the URL state, and unselects the chosen one back to no grouping', () => {
+    const reset = Effect.sync(() => globalThis.history.replaceState(null, '', '/'))
+    return Effect.gen(function* () {
+      yield* reset
+      const s = yield* loaded([thread('newest', 30), thread('middle', 20), thread('oldest', 10)])
+      s.send(ThreadListMessage.ChoseGroup({ group: 'none' }))
+      assert.strictEqual(s.model.group, 'none')
+      assert.include(globalThis.location.search, 'p.threads.group=none')
+      s.send(ThreadListMessage.ChoseSort({ sort: 'title' }))
+      const reloaded = yield* loaded([thread('newest', 30), thread('middle', 20), thread('oldest', 10)])
+      assert.strictEqual(reloaded.model.group, 'none')
+      assert.strictEqual(reloaded.model.sort, 'title')
+      // Picking the grouping already chosen unselects it and falls back to no grouping (owner 2026-12-16).
+      reloaded.send(ThreadListMessage.ChoseGroup({ group: 'state' }))
+      assert.strictEqual(reloaded.model.group, 'state')
+      reloaded.send(ThreadListMessage.ChoseGroup({ group: 'state' }))
+      assert.strictEqual(reloaded.model.group, 'none')
+      assert.include(globalThis.location.search, 'p.threads.group=none')
+    }).pipe(Effect.ensuring(reset))
+  })
+
+  it.effect('scene: draws one flat list in the chosen order and keeps a pinned row in its sort place', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const threads = [
+        { ...thread('a', 30), title: 'Zulu' },
+        { ...thread('b', 20), title: 'Alpha' },
+        { ...thread('c', 10), title: 'Bravo' },
+      ]
+      const s = yield* loadedScene(threads)
+      s.subscription(
+        Subscription.keyOf('facts', ['a,b,c', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [fact('a', false), { ...fact('b', false), pinned: true }, fact('c', false)] }),
+      )
+      listOption(s, 'group:none')
+      s.expect(Locator.attr('data-section')).toBeAbsent()
+      s.expect(Locator.attr('data-project')).toBeAbsent()
+      s.expect(Locator.attr('data-host')).toBeAbsent()
+      const ids = () => s.all(Locator.attr('data-thread')).map(node => node.attrs?.['data-thread'])
+      assert.deepStrictEqual(ids(), ['a', 'b', 'c'], 'pinned stays in its sort place, as in the other groupings')
+      listOption(s, 'sort:oldest')
+      assert.deepStrictEqual(ids(), ['c', 'b', 'a'])
+      listOption(s, 'sort:title')
+      assert.deepStrictEqual(ids(), ['b', 'c', 'a'])
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+})
+
 describe('the thread list project avatar', () => {
   const inProject = (id: string, project: string): Thread => ({ ...thread(id, 1), project })
 

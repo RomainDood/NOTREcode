@@ -456,7 +456,6 @@ describe('Discover marketplace', () => {
           .toExist()
           .expect(Locator.inside(card('bell-ring'), Locator.attr('data-plugin-glyph', 'bell')))
           .toExist()
-          .click(Locator.attr('id', 'discover-display-toggle'))
           .click(Locator.attr('data-discover-layout', 'list'))
           .resolve(discoverUrl.writing, undefined)
           .expect(Locator.inside(card('goals'), Locator.attr('data-plugin-tile')))
@@ -931,7 +930,6 @@ describe('Discover marketplace', () => {
           .expect(Locator.attr('data-size', 'medium'))
           .toExist()
       first
-        .click(Locator.attr('id', 'discover-display-toggle'))
         .click(Locator.attr('data-discover-size', 'large'))
         .expectHas(discoverUrl.writing.make({ texts: { size: 'large' }, mode: 'replace' }))
         .resolve(discoverUrl.writing, undefined)
@@ -1056,36 +1054,40 @@ describe('Discover marketplace', () => {
     }),
   )
 
-  it.effect('Display (Linear) holds the view, the card size and the grouping, and on a phone the state and the categories; Escape closes it', () =>
-    Effect.gen(function* () {
-      const s = yield* scene()
-      s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
-        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
-        .resolve(LoadShot, thumb)
-        // Closed, the toolbar is the search, the state and Display: no layout or size control in it.
-        .expect(Locator.attr('data-discover-layout', 'grid'))
-        .toBeAbsent()
-        .expect(Locator.attr('id', 'discover-display-toggle'))
-        .toHaveAttribute('aria-expanded', 'false')
-        .click(Locator.attr('id', 'discover-display-toggle'))
-        .expect(Locator.inside(Locator.attr('id', 'discover-display'), Locator.attr('data-discover-layout', 'list')))
-        .toExist()
-        .expect(Locator.inside(Locator.attr('id', 'discover-display'), Locator.attr('data-discover-size', 'medium')))
-        .toExist()
-        .keydown(Locator.attr('id', 'discover-display-toggle'), 'Escape')
-        .expect(Locator.attr('id', 'discover-display'))
-        .toBeAbsent()
-        // The column's boxes, for a phone: a sheet behind the toolbar's Filters button, closed again by Show.
-        .expect(Locator.attr('id', 'discover-filters'))
-        .toExist()
-        .click(Locator.attr('id', 'discover-filters-toggle'))
-        .expect(Locator.attr('data-part', 'discover-sheet'))
-        .toExist()
-        .expect(Locator.inside(Locator.attr('id', 'discover-filters-sheet'), Locator.attr('data-filter-option', 'agents')))
-        .toExist()
-        .click(Locator.attr('data-part', 'discover-sheet-apply'))
-        .expect(Locator.attr('data-part', 'discover-sheet'))
-        .toBeAbsent()
-    }),
+  it.effect(
+    'Display options sit inline in the toolbar (view, card size, grouping) and fold into the Display button at narrow widths; Escape closes the folded menu',
+    () =>
+      Effect.gen(function* () {
+        const s = yield* scene()
+        s.resolve(LoadCatalog, DiscoverMessage.CatalogLoaded({ entries: catalog }))
+          .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+          .resolve(LoadShot, thumb)
+          // Inline, the controls are in the toolbar with the Display button closed; Escape closes the narrow popover's state.
+          .expect(Locator.inside(Locator.attr('id', 'discover-display'), Locator.attr('data-discover-layout', 'list')))
+          .toExist()
+          .expect(Locator.inside(Locator.attr('id', 'discover-display'), Locator.attr('data-discover-size', 'medium')))
+          .toExist()
+          .expect(Locator.attr('id', 'discover-display'))
+          .toHaveAttribute('data-open', 'false')
+          .expect(Locator.attr('id', 'discover-display-toggle'))
+          .toHaveAttribute('aria-expanded', 'false')
+          .click(Locator.attr('id', 'discover-display-toggle'))
+          .expect(Locator.attr('id', 'discover-display'))
+          .toHaveAttribute('data-open', 'true')
+          .keydown(Locator.attr('id', 'discover-display-toggle'), 'Escape')
+          .expect(Locator.attr('id', 'discover-display'))
+          .toHaveAttribute('data-open', 'false')
+          // The column's boxes, for a phone: a sheet behind the toolbar's Filters button, closed again by Show.
+          .expect(Locator.attr('id', 'discover-filters'))
+          .toExist()
+          .click(Locator.attr('id', 'discover-filters-toggle'))
+          .expect(Locator.attr('data-part', 'discover-sheet'))
+          .toExist()
+          .expect(Locator.inside(Locator.attr('id', 'discover-filters-sheet'), Locator.attr('data-filter-option', 'agents')))
+          .toExist()
+          .click(Locator.attr('data-part', 'discover-sheet-apply'))
+          .expect(Locator.attr('data-part', 'discover-sheet'))
+          .toBeAbsent()
+      }),
   )
 })

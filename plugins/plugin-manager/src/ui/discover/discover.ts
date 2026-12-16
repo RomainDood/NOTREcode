@@ -810,32 +810,61 @@ const styles = {
   }),
   groups: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }),
   groupTitle: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, margin: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),
-  // The toolbar's end: the Display button and, under it, its menu.
-  displayAnchor: css.class({ position: 'relative', marginInlineStart: 'auto', flex: 'none' }),
-  displayButton: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, phone: { minHeight: '44px', minWidth: '44px' } }),
-  displayDot: css.class({ width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'accent' }),
-  // Backlog's Display popover (Linear's): under the button's end, never a strip that pushes the grid.
-  displayMenu: css.class({
-    position: 'absolute',
-    top: 'calc(100% + 4px)',
-    right: 0,
-    zIndex: 4,
+  // The toolbar end: the Display options sit inline right of the search when the pane has room, and fold into the
+  // Display button's popover only in a narrow pane (a sidebar, a stacked half, a phone).
+  displayAnchor: css.class({
+    position: 'relative',
     display: 'flex',
-    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 1,
+    marginInlineStart: 0,
+    flex: 'none',
+    '@container (inline-size < 60rem)': { marginInlineStart: 'auto' },
+  }),
+  displayButton: css.class({
+    display: 'none',
+    alignItems: 'center',
+    gap: 0.75,
+    '@container (inline-size < 60rem)': { display: 'inline-flex' },
+    phone: { display: 'inline-flex', minHeight: '44px', minWidth: '44px' },
+  }),
+  displayDot: css.class({ width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'accent' }),
+  // Inline, the view, the card size and the grouping are plain toolbar controls; narrow, they become Backlog's Display
+  // popover (Linear's) under the button's end.
+  displayMenu: css.class({
+    display: 'flex',
+    alignItems: 'center',
     gap: 1.5,
-    width: '320px',
-    boxSizing: 'border-box',
-    padding: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-    fontSize: 'sm',
+    minWidth: 0,
+    '@container (inline-size < 60rem)': {
+      position: 'absolute',
+      top: 'calc(100% + 4px)',
+      right: 0,
+      zIndex: 4,
+      flexDirection: 'column',
+      alignItems: 'stretch',
+      gap: 1.5,
+      width: '320px',
+      boxSizing: 'border-box',
+      padding: 1.5,
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      borderColor: 'border',
+      borderRadius: 'lg',
+      backgroundColor: 'bg-raised',
+      boxShadow: 'popover',
+      fontSize: 'sm',
+      '&[data-open="false"]': { display: 'none' },
+    },
     phone: { position: 'fixed', top: 'auto', bottom: '8px', left: '8px', right: '8px', width: 'auto', maxHeight: '70vh', overflowY: 'auto' },
   }),
-  displayRow: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, minWidth: 0 }),
+  displayRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    '@container (inline-size < 60rem)': { justifyContent: 'space-between', gap: 1.5 },
+  }),
   displayLabel: css.class({ color: 'fg-muted', flex: 'none' }),
   wideOnly: css.class({ phone: { display: 'none' } }),
   detail: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }),
@@ -1644,14 +1673,16 @@ const displayRow = (h: Html.H<DiscoverMessage>, label: string, control: View.Inp
   h.div.class(styles.displayRow).children(h.span.class(styles.displayLabel).children(label), control)
 
 /**
- * Linear's Display: the view, the card size and the grouping in one menu under one button, so the toolbar is the
- * search and the state. On a phone the state and the categories move in too, and the results start above the fold.
+ * Linear's Display: the view, the card size and the grouping inline right of the search when the pane has room, folded
+ * into one button's menu only in a narrow pane. On a phone the state and the categories move in too, and the results
+ * start above the fold.
  */
 const displayMenu = (h: Html.H<DiscoverMessage>, model: DiscoverModel) =>
   h.div
     .key('discover-display')
     .attr('id', 'discover-display')
-    .attr('role', 'dialog')
+    .attr('role', model.display ? 'dialog' : 'group')
+    .attr('data-open', String(model.display))
     .attr('aria-label', 'Display options')
     .class(styles.displayMenu)
     .children(
@@ -1747,7 +1778,7 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
             .class(`${buttonClasses.secondarySm} ${styles.displayButton}`)
             .on('click', DiscoverMessage.DisplayToggled())
             .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true'), h.span.class(styles.wideOnly).children('Display')),
-          model.display && displayMenu(h, model),
+          displayMenu(h, model),
         ),
     ),
     indexNote(h, model.catalogs),

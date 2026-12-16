@@ -103,16 +103,36 @@ describe('web: Discover', () => {
             yield* seeVisible(page, '#discover-plugins [data-thumb] img >> nth=0')
             yield* shoot('01-list')
             // Card size (owner r69): this panel's own URL state, under its panel id, so a second Discover keeps its own.
-            // Linear's Display menu holds the view, the size and the grouping (and on a phone the filters).
-            yield* click(page, '#discover-display-toggle')
+            // A pane with room shows the display options inline right of the search; a narrow pane folds them into
+            // Linear's Display menu (and on a phone the filters too).
+            const narrow = viewport.name !== 'desktop'
+            if (!narrow) {
+              const search = yield* Effect.promise(() => page.locator('#discover-search').boundingBox())
+              const inline = yield* Effect.promise(() => page.locator('#discover-display').boundingBox())
+              assert.isNotNull(search, 'the search field is drawn')
+              assert.isNotNull(inline, 'the display options are drawn inline')
+              if (search === null || inline === null) return
+              assert.isTrue(
+                yield* Effect.promise(() => page.locator('#discover-display-toggle').isHidden()),
+                'wide panes show the display options inline, not behind a Display button',
+              )
+              assert.isAtLeast(inline.x, search.x + search.width - 1, 'the display options sit right of the search')
+              assert.isAtMost(Math.abs(inline.y - search.y), 16, 'the display options sit on the search row')
+            } else {
+              assert.isTrue(yield* Effect.promise(() => page.locator('#discover-display-toggle').isVisible()), 'a narrow pane keeps the Display button')
+              assert.isTrue(yield* Effect.promise(() => page.locator('#discover-display').isHidden()), 'a narrow pane keeps the options folded')
+              yield* click(page, '#discover-display-toggle')
+            }
             yield* click(page, '#discover-display [data-discover-size="large"]')
             yield* seeVisible(page, '#discover-plugins ul[data-size="large"]')
             const sized = yield* Effect.promise(() => page.evaluate(() => globalThis.location.search))
             assert.match(sized, /p\.discover\.p\d+\.size=large/u, 'the size is written under the panel id')
             yield* click(page, '#discover-display [data-discover-size="medium"]')
             yield* seeVisible(page, '#discover-plugins ul[data-size="medium"]')
-            yield* pressKey(page, 'Escape')
-            yield* Effect.promise(() => page.locator('#discover-display').waitFor({ state: 'detached', timeout: 5_000 }))
+            if (narrow) {
+              yield* pressKey(page, 'Escape')
+              yield* Effect.promise(() => page.locator('#discover-display').waitFor({ state: 'hidden', timeout: 5_000 }))
+            }
 
             // The whole card opens the plugin's page (owner round 34 item 7): a press on its pitch, away from the title.
             // A pointer press where a person would make it: the title's hit area lies over the pitch, so this is not the pitch's own click.
@@ -162,12 +182,12 @@ describe('web: Discover', () => {
 
             // A list grouped by state (owner round 34 item 4), as the address bar keeps it.
             yield* click(page, '#discover-back')
-            yield* click(page, '#discover-display-toggle')
+            if (narrow) yield* click(page, '#discover-display-toggle')
             yield* click(page, '#discover-display [data-discover-layout="list"]')
             yield* click(page, '#discover-group')
             yield* click(page, '[data-value="state"]')
             yield* seeVisible(page, '#discover-plugins section[data-group="on"]')
-            yield* click(page, '#discover-display-toggle')
+            if (narrow) yield* click(page, '#discover-display-toggle')
             // A row leads with the card's screenshot (owner r69), not a grey box with the name.
             yield* seeVisible(page, '#discover-plugins [data-plugin-tile] img >> nth=0')
             const url = yield* Effect.promise(() => page.evaluate(() => globalThis.location.search))
@@ -186,7 +206,6 @@ describe('web: Discover', () => {
               assert.match(elsewhere, /p\.discover\.p\d+\.layout=list/u, "the Discover panel's own layout rides along with the panel")
               yield* Effect.promise(() => page.locator('[data-wb-tab]', { hasText: 'Discover' }).first().click())
               yield* seeVisible(page, '[data-filter-option="collaboration"]:checked')
-              yield* click(page, '#discover-display-toggle')
               yield* seeVisible(page, '#discover-display [data-discover-layout="list"][aria-pressed="true"]')
               yield* seeVisible(page, '#discover-plugins section[data-group="on"]')
             }

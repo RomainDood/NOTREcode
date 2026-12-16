@@ -952,7 +952,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   { concurrency: 2 },
                 )
 
-                const children = perTurn.flat()
+                // A warm CLI session replays an earlier Agent call stamped with a later run, so the same subagent call sits
+                // in several recent turns: each child is listed once, as the newest turn that read it.
+                const seen = new Set<string>()
+                const children = perTurn.flat().filter(child => {
+                  const key = `${child.source}:${child.id}`
+                  if (seen.has(key)) return false
+                  seen.add(key)
+                  return true
+                })
                 return children.length === 0 ? [] : [{ threadId, runId: turn.runId, children }]
               }),
             { concurrency: 4 },

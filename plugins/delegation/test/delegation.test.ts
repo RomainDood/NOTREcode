@@ -770,6 +770,28 @@ describe('the subagents of each running turn', () => {
               'a background subagent of an ended turn is listed while it runs, its settled siblings are not',
             )
 
+            // Owner 2026-12-16: a warm session replays its earlier Agent call under the next run's step stamp, so the same
+            // call sits in two recent turns' messages: the row listed it twice.
+            const wake = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'worker' })
+            yield* kernel.invoke(messagesSend, {
+              thread: thread.id,
+              parts: [
+                { _tag: 'Extension', kind: 'agent.step', data: { runId: wake.runId, step: 1 } },
+                { _tag: 'ToolCall', callId: 'cli-2', tool: 'Agent', input: { description: 'Land the stack', run_in_background: true } },
+                {
+                  _tag: 'Extension',
+                  kind: 'agent.subagent',
+                  data: { parent: 'cli-2', activity: { _tag: 'Started', background: true, name: 'Land the stack', task: null, model: 'opus' } },
+                },
+              ],
+            })
+            const once = yield* kernel.invoke(delegationRunning, { threads: [thread.id] })
+            assert.deepStrictEqual(
+              once.map(row => row.children.map(child => child.name).toSorted()),
+              [['Land the stack', 'line']],
+              'a subagent call replayed under a later turn is listed once',
+            )
+
             // The thread it is mirrored into has no turn of its own: it reads the subagent's state and timing, working
             // while it runs, then settled with the time it ended (owner 2026-12-14: it read idle while its rows arrived).
             const mirror = yield* kernel.invoke(threadsCreate, { title: 'Land the stack' })

@@ -471,6 +471,30 @@ describe('a group of tool calls (owner round 11, r11-img3)', () => {
     }).pipe(Effect.scoped),
   )
 
+  // Owner 2026-12-16: opening a turn whose only child is one group showed another closed "Ran 3 commands" line to
+  // open before anything was readable. The sole group now draws its lines straight under the turn's header.
+  it.effect('the only group under an open turn draws its lines straight away, with no second disclosure', () =>
+    Effect.gen(function* () {
+      const dispose = views()
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const turn = (rows: ReadonlyArray<Item>): ReadonlyArray<Item> => [
+        { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 3, failed: 1, ms: 72_000, open: true },
+        ...rows,
+      ]
+      const s = yield* opened('t-sole', { items: turn([group(false)]) })
+      s.expect(Locator.attr('data-part', 'fold')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(Locator.attr('data-part', 'calls-head')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'calls')).toHaveAttribute('data-sole', 'true')
+      s.expect(Locator.attr('data-part', 'call-line')).toHaveCount(3)
+      // With more than one child row the group keeps its own disclosure.
+      const both = yield* opened('t-sole-two', {
+        items: turn([group(false), { _tag: 'Thought', key: 'thought:x', text: 'After', open: false }]),
+      })
+      both.expect(Locator.attr('data-part', 'calls-head')).toExist()
+      both.expect(Locator.attr('data-part', 'call-line')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('open, one line per call in mono with its state; a line reveals its call, which then draws its whole row there', () =>
     Effect.gen(function* () {
       const dispose = views()

@@ -1762,8 +1762,10 @@ export const Timeline = TimelineDef.make({
     /**
      * DSH's process group: "Ran 3 commands, read 2 files" underlined, its icon before. Open, one line per call (its state,
      * what it ran or read in mono, its time); pressing a line opens that call's whole row in its place and washes it.
+     * `sole`: the group is an open turn's only child, so its lines draw straight under the turn's header with no second
+     * disclosure to open (owner 2026-12-16: opening something twice is bad UX when it is the only item).
      */
-    const callsView = (group: Extract<Item, { _tag: 'Calls' }>) => {
+    const callsView = (group: Extract<Item, { _tag: 'Calls' }>, sole = false) => {
       const bodyId = id(`calls-${group.key}`)
       const failed = group.calls.filter(call => call.status === 'failed').length
       const lineOf = (call: (typeof group.calls)[number]) => {
@@ -1845,6 +1847,21 @@ export const Timeline = TimelineDef.make({
         ...group.thoughts.filter(thought => thought.before === index).map(thoughtLine),
         facts.expanded.includes(call.callId) ? h.li.key(call.key).children(...toolView(call)) : lineOf(call),
       ])
+      if (sole)
+        return [
+          h.div
+            .key(group.key)
+            .class(styles.process)
+            .attr('data-part', 'calls')
+            .attr('data-calls', String(group.calls.length))
+            .attr('data-sole', 'true')
+            .children(
+              h.ul
+                .class(styles.callsBody)
+                .attr('data-part', 'calls-body')
+                .children(...lines),
+            ),
+        ]
       return [
         h.div
           .key(group.key)
@@ -2060,7 +2077,7 @@ export const Timeline = TimelineDef.make({
           }),
         )
 
-    const itemView = (item: Item, triggerOf: Trigger): View.Children<typeof TimelineMessage.Type> => {
+    const itemView = (item: Item, triggerOf: Trigger, options?: { readonly sole?: boolean }): View.Children<typeof TimelineMessage.Type> => {
       return Match.valueTags(item, {
         User: item => {
           const lineCount = item.text.split('\n').length
@@ -2167,7 +2184,7 @@ export const Timeline = TimelineDef.make({
             ),
         ],
         Tool: item => toolView(item),
-        Calls: item => callsView(item),
+        Calls: item => callsView(item, options?.sole === true),
         Part: item => {
           const drawn = slotItems(h, {
             slot: `timeline.part:${item.kind}`,
@@ -2391,7 +2408,7 @@ export const Timeline = TimelineDef.make({
                       .attr('data-run', entry.fold.runId)
                       .children(
                         ...itemView(entry.fold, triggerOf),
-                        ...entry.rows.flatMap(row => itemView(row, triggerOf)),
+                        ...entry.rows.flatMap(row => itemView(row, triggerOf, { sole: entry.rows.length === 1 && row._tag === 'Calls' })),
                         h.button
                           .attr('type', 'button')
                           .class(styles.foldCollapse)

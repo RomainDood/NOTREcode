@@ -1,6 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button, Menu } from '@effect/ui-kit'
+import { Button } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams, PluginUrl } from '@notrecode/web-plugin'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'

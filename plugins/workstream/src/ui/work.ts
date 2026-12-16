@@ -1,6 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View as UiView } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button, Menu, MenuTrigger } from '@effect/ui-kit'
+import { Button, MenuTrigger } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
 import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'

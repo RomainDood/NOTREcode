@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Menu } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'

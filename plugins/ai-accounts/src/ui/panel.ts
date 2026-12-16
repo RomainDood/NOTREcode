@@ -1,5 +1,5 @@
 import { Component, Subscription } from '@effect/ui'
-import { Menu } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { inlineError, srOnly } from '@notrecode/web-plugin/design'

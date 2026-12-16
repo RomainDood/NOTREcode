@@ -32,11 +32,17 @@ describe('a thread row menu and Escape', () => {
           yield* Effect.promise(() => page.getByRole('button', { name: 'Send', exact: true }).click())
           yield* seeText(page, '#messages', 'First answer.')
           yield* seeText(page, '#threads [data-thread]', 'Ship the login fix')
-          const trigger = page.locator('#threads [data-thread]').filter({ hasText: 'Ship the login fix' }).first().locator('[data-row-actions]')
+          const row = page.locator('#threads [data-thread]').filter({ hasText: 'Ship the login fix' }).first()
+          const trigger = row.locator('[data-row-actions]')
           const id = (yield* Effect.promise(() => trigger.getAttribute('id'))) ?? ''
+          const threadId = (yield* Effect.promise(() => row.getAttribute('data-thread'))) ?? ''
           yield* Effect.promise(() => trigger.focus())
           yield* Effect.promise(() => page.keyboard.press('Enter'))
           yield* waitStep({ page, step: 'the row menu opens', locator: page.locator('#thread-row-menu [data-row-menu-item]').first() })
+          // The menu takes the focus on open, so the arrow keys, Enter and Escape work without a pointer.
+          yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.closest('#thread-row-menu') !== null, undefined, { timeout: 5_000 }))
+          yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
+          yield* waitStep({ page, step: 'ArrowDown highlights a row', locator: page.locator('#thread-row-menu [data-highlighted]') })
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* waitStep({ page, step: 'the row menu closes', locator: page.locator('#thread-row-menu [data-row-menu-item]'), state: 'detached' })
           const focused = yield* Effect.promise(() =>
@@ -48,6 +54,43 @@ describe('a thread row menu and Escape', () => {
               ),
           )
           assert.isTrue(focused, `the focus is back on the row's ⋯ (#${id}), not ${yield* activeElement(page)}`)
+
+          // Enter picks the highlighted row: the first row (Pin thread) pins the thread and closes the menu.
+          yield* Effect.promise(() => page.keyboard.press('Enter'))
+          yield* waitStep({ page, step: 'the row menu opens again', locator: page.locator('#thread-row-menu [data-row-menu-item]').first() })
+          yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.closest('#thread-row-menu') !== null, undefined, { timeout: 5_000 }))
+          yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
+          yield* waitStep({ page, step: 'ArrowDown highlights Pin thread', locator: page.locator('#thread-row-menu [data-highlighted]') })
+          yield* Effect.promise(() => page.keyboard.press('Enter'))
+          yield* waitStep({ page, step: 'the row menu closes on the pick', locator: page.locator('#thread-row-menu [data-row-menu-item]'), state: 'detached' })
+          yield* Effect.promise(() =>
+            page.waitForFunction(
+              threadId => document.querySelector(`#threads [data-thread="${threadId}"]`)?.closest('[data-section]')?.getAttribute('data-section') === 'pinned',
+              threadId,
+              { timeout: 5_000 },
+            ),
+          )
+          yield* Effect.promise(() => page.waitForFunction(expected => document.activeElement?.id === expected, id, { timeout: 5_000 }))
+
+          // The shortcut key the menu shows (P Unpin thread) runs its row while the menu is open and returns the focus.
+          yield* Effect.promise(() => page.keyboard.press('Enter'))
+          yield* waitStep({ page, step: 'the row menu opens for the shortcut', locator: page.locator('#thread-row-menu [data-row-menu-item]').first() })
+          yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.closest('#thread-row-menu') !== null, undefined, { timeout: 5_000 }))
+          yield* Effect.promise(() => page.keyboard.press('p'))
+          yield* waitStep({
+            page,
+            step: 'the row menu closes on the shortcut',
+            locator: page.locator('#thread-row-menu [data-row-menu-item]'),
+            state: 'detached',
+          })
+          yield* Effect.promise(() =>
+            page.waitForFunction(
+              threadId => document.querySelector(`#threads [data-thread="${threadId}"]`)?.closest('[data-section]')?.getAttribute('data-section') !== 'pinned',
+              threadId,
+              { timeout: 5_000 },
+            ),
+          )
+          yield* Effect.promise(() => page.waitForFunction(expected => document.activeElement?.id === expected, id, { timeout: 5_000 }))
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // One dev process, one Chromium page and one scripted turn.

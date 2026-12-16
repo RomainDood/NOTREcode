@@ -1,6 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Button, Menu } from '@effect/ui-kit'
+import { Button } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { ActivityEntry, activityList, KindReport } from '../contracts.ts'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'

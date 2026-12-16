@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlSubscription } from '@effect/ui/html'
-import { Menu } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'

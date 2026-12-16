@@ -1,6 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Menu } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Schema } from 'effect'
 import { css } from '@notrecode/design/css'

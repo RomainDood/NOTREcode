@@ -1,6 +1,6 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Menu } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { type ComposerCommand, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Effect, Record, Schema } from 'effect'
 import { classes, popupHeight } from '@notrecode/web-plugin/design'

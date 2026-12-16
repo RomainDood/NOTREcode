@@ -1,6 +1,6 @@
-import { type Component, Mount, UiSchema } from '@effect/ui'
+import { Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Menu } from '@effect/ui-kit'
+import { Menu, type MenuParts } from './menu.ts'
 import { Array, Effect, Schema } from 'effect'
 import { classes, truncate } from './design.ts'
 import { css } from '@notrecode/design/css'
@@ -314,8 +314,6 @@ const styles = {
     '&:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
   }),
 }
-
-type MenuParts = Component.Headless.Parts<typeof Menu>
 
 const itemOf = (entry: Entry) =>
   entry.disabled === true ? { value: entry.value, label: entry.label, disabled: true } : { value: entry.value, label: entry.label }

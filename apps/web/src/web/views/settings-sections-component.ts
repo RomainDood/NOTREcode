@@ -1,6 +1,7 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Menu, MenuTrigger } from '@effect/ui-kit'
+import { MenuTrigger } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { Schema, Stream } from 'effect'
 import { classes, popupHeight } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'

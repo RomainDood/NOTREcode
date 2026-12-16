@@ -1,6 +1,6 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Menu } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
 import { processesList } from '@notrecode/processes/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'

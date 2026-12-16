@@ -1,6 +1,7 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Combobox, Menu } from '@effect/ui-kit'
+import { Combobox } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Clock, Effect, Schema } from 'effect'
 import { classes, truncate } from '@notrecode/web-plugin/design'

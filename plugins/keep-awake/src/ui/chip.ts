@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Menu } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
 import { RunState, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { runShortId, runStateMarks } from '@notrecode/runs/run-states'

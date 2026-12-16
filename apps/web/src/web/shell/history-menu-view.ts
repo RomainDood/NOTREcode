@@ -1,6 +1,6 @@
-import { type Component, UiSchema } from '@effect/ui'
+import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Menu } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Schema } from 'effect'
 import { classes, truncate } from '@notrecode/web-plugin/design'
@@ -74,7 +74,7 @@ const styles = {
   label: css.class({ flex: 1, minWidth: 0 }),
 }
 
-type MenuParts = Component.Headless.Parts<typeof Menu>
+import type { MenuParts } from '@notrecode/web-plugin/menu'
 
 const HistoryMenuDef = Html.component({
   name: 'HistoryMenu',

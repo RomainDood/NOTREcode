@@ -1,6 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button, Menu, MenuTrigger } from '@effect/ui-kit'
+import { Button, MenuTrigger } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'

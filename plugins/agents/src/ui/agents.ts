@@ -1,6 +1,7 @@
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Button, Combobox, Menu, Popover } from '@effect/ui-kit'
+import { Button, Combobox, Popover } from '@effect/ui-kit'
+import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import { AgentInfo, agentsList } from '@notrecode/agent-loop/contracts'
 import { agentPresetsList } from '@notrecode/agent-presets/contracts'
 import { agentPresetsCreate, agentPresetsDisable, agentPresetsEnable, agentPresetsRemove, agentPresetsUpdate, ToolPolicy } from '@notrecode/agent-presets'
@@ -1461,8 +1462,6 @@ const switchControl = AgentsDef.fragment((h, handle: string, enabled: boolean, l
     .on('click', AgentsMessage.ToggledEnabled({ handle, enabled: !enabled }))
     .children(h.span.class(styles.track).attr('aria-hidden', 'true'), word ? (enabled ? 'On' : 'Off') : []),
 )
-
-type MenuParts = Component.Headless.Parts<typeof Menu>
 
 /** An agent's menu: Start thread, Turn on/off (the header's), Duplicate, Remove. The built-in cannot be removed. */
 const agentMenu = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo, menuId: string, header: boolean) => {

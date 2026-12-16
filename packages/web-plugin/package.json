@@ -60,6 +60,7 @@
     "./keyboard-list": "./src/keyboard-list.ts",
     "./link": "./src/link.ts",
     "./list-keys": "./src/list-keys.ts",
+    "./menu": "./src/menu.ts",
     "./path-openers": "./src/path-openers.ts",
     "./code-block-actions": "./src/code-block-actions.ts",
     "./approval-views": "./src/approval-views.ts",

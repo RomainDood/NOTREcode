@@ -5,7 +5,8 @@ import { ListKeys } from '@notrecode/web-plugin/list-keys'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button, Combobox, Menu, MenuTrigger, PreviewCard } from '@effect/ui-kit'
+import { Button, Combobox, MenuTrigger, PreviewCard } from '@effect/ui-kit'
+import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import {
   Thread,
   ThreadSearchHit,
@@ -1499,7 +1500,7 @@ interface RowMenuEntry {
   readonly key?: string
 }
 
-type RowMenuParts = Component.Headless.Parts<typeof Menu>
+type RowMenuParts = MenuParts
 type ProjectPickerParts = Component.Headless.Parts<typeof Combobox>
 
 /**
@@ -2625,6 +2626,14 @@ const makeThreadList = (compact: boolean) =>
       const rowMenu = () => {
         const thread = model.threads.find(each => each.id === model.menu) ?? model.hits.find(hit => hit.thread.id === model.menu)?.thread
         const plan = thread === undefined ? null : rowMenuPlan(thread, model.facts[thread.id])
+        const shortcuts =
+          plan === null
+            ? {}
+            : Object.fromEntries([
+                ...plan.main.flatMap(item => (item.key === undefined ? [] : [[item.key.toLowerCase(), item.value] as const])),
+                ...(plan.snooze?.key === undefined ? [] : [[plan.snooze.key.toLowerCase(), 'snooze-hour'] as const]),
+                ...plan.moreEntries.flatMap(item => (item.key === undefined ? [] : [[item.key.toLowerCase(), item.value] as const])),
+              ])
         // What plugins add (`MenuItem` on `thread.row`), as Linear's row menu groups them under the list's own.
         const added = thread === undefined ? [] : pageMenuItems.entries({ menu: 'thread.row', facts: { threadId: thread.id } })
         const pick = (value: string) => {
@@ -2675,6 +2684,7 @@ const makeThreadList = (compact: boolean) =>
           })
         return Menu(h, {
           key: 'row-menu',
+          shortcuts,
           props: {
             open: plan !== null,
             id: 'thread-row-menu',

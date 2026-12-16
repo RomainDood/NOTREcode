@@ -1,6 +1,7 @@
 import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Menu, MenuTrigger } from '@effect/ui-kit'
+import { MenuTrigger } from '@effect/ui-kit'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { TurnScope, turnScopeLabels } from './turn-scope.ts'
 import { Effect, Schema, Stream } from 'effect'

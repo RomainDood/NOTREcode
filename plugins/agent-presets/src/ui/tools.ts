@@ -1,6 +1,6 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Menu } from '@effect/ui-kit'
+import { Menu, type MenuParts as Parts } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { agentTile, agentToneSlot } from '@notrecode/web-plugin/agent-tile'
@@ -274,8 +274,6 @@ const Model = Schema.Struct({
   /** Reads that failed in a row: the next automatic one waits longer, and none follows past `maxRetries`. */
   failures: Schema.Number,
 })
-
-type Parts = Component.Headless.Parts<typeof Menu>
 
 const ToolsDef = Html.component({ name: 'ThreadAgent', model: Model, message: Message, events: IslandEvents })
 

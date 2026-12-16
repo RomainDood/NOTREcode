@@ -251,13 +251,37 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               Effect.map(rows => new Map(rows.map(row => [row.parent_thread, row.count] as const))),
             )
 
-      /** The calling agent turn: an agent's tool call carries its run id as the correlation id. */
+      /**
+       * One turn's delegations: the rows its run recorded (`parent_run`), plus rows of a delegation whose parent run was never
+       * recorded (a CLI runtime turn was refused by the old kind check) that were created while this turn ran.
+       */
+      const rowsOfTurn = (input: { readonly threadId: string; readonly runId: string; readonly started: number | null; readonly until: number | null }) => {
+        if (input.started === null) return byParentRun(input.runId)
+        const legacy =
+          input.until === null
+            ? sql`(parent_run IS NULL AND parent_thread = ${input.threadId} AND created_at >= ${input.started})`
+            : sql`(parent_run IS NULL AND parent_thread = ${input.threadId} AND created_at >= ${input.started} AND created_at < ${input.until})`
+        return Effect.flatMap(sql`SELECT * FROM delegations WHERE parent_run = ${input.runId} OR ${legacy} ORDER BY created_at, child_thread`, decodeRows).pipe(
+          Effect.mapError(storage('read delegations')),
+        )
+      }
+
+      /**
+       * The calling agent turn: an agent's tool call carries its run id as the correlation id. The kinds `agent.run` starts
+       * cover the native loop (`agent.turn`) and every CLI runtime (`agent.external.<agent>`), never a background run.
+       */
       const callerRun = Effect.gen(function* () {
         const kernel = yield* Kernel
         const invocation = yield* CurrentInvocation
         const run = yield* Effect.option(kernel.invoke(runsGet, { runId: invocation.correlationId }))
+        if (Option.isNone(run)) return Option.none()
+        const turnKinds = yield* kernel.invoke(runsKinds, {}).pipe(
+          Effect.map(kinds => new Set(kinds.filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind))),
+          Effect.orElseSucceed(() => new Set<string>(['agent.turn'])),
+        )
+        if (turnKinds.size === 0) turnKinds.add('agent.turn')
 
-        return Option.filter(run, detail => detail.kind === 'agent.turn')
+        return turnKinds.has(run.value.kind) ? run : Option.none()
       })
 
       const lastResult = (threadId: string) =>
@@ -825,15 +849,20 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           } satisfies TurnChild
         })
 
-      const turnChildren = (input: typeof delegationTurnChildren.input.Type) =>
+      const turnChildren = (input: typeof delegationTurnChildren.input.Type & { readonly until?: number | null }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const turn = yield* Effect.option(kernel.invoke(runsGet, { runId: input.runId }))
           // Read once per answer, and only when a row runs.
           const views = yield* Effect.cached(toolViews)
-          const own = yield* Effect.forEach(yield* byParentRun(input.runId), row => childRow({ row, parent: null, depth: 0, views }), {
-            concurrency: 4,
-          })
+          const started = Option.getOrNull(Option.map(turn, found => found.createdAt))
+          const settled = Option.match(turn, { onNone: () => true, onSome: found => RunStates.isTerminal(found.state) })
+          const until = input.until === undefined ? (settled ? Option.getOrNull(Option.map(turn, found => found.updatedAt)) : null) : input.until
+          const own = yield* Effect.forEach(
+            yield* rowsOfTurn({ threadId: input.threadId, runId: input.runId, started, until }),
+            row => childRow({ row, parent: null, depth: 0, views }),
+            { concurrency: 4 },
+          )
           // One read per opened row: a row a view opened (`expand`) lists its own delegations one level in, and the ones
           // it opened list theirs, recursively. The same thread-read check runs on that child's thread, so a viewer who
           // may not read it gets no nested rows — never an error and never a row they could not open anyway.
@@ -853,7 +882,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             )
             if (!readable) continue
             const children = yield* Effect.forEach(
-              yield* byParentRun(parent.id),
+              yield* rowsOfTurn({ threadId: parent.threadId, runId: parent.id, started: parent.startedAt, until: null }),
               row => childRow({ row, parent: id, depth: Math.min(parent.depth + 1, maxTurnChildDepth), views }),
               { concurrency: 4 },
             )
@@ -864,12 +893,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               if (opened.has(child.id)) waiting.push(child.id)
             }
           }
-          const started = Option.match(turn, { onNone: () => 0, onSome: found => found.createdAt })
-          const messages = yield* turnMessages(input.threadId, started)
+          const messages = yield* turnMessages(input.threadId, started ?? 0)
           const cli = cliTurnChildren({
             messages,
             runId: input.runId,
-            turnSettled: Option.match(turn, { onNone: () => true, onSome: found => RunStates.isTerminal(found.state) }),
+            turnSettled: settled,
             turnStopped: Option.match(turn, { onNone: () => false, onSome: found => found.state === 'cancelled' || found.state === 'failed' }),
             // A CLI subagent's steps read through the tool views, read only when the turn has one.
             views: messages.some(message => message.parts.some(part => part._tag === 'Extension' && part.kind === 'agent.subagent')) ? yield* views : new Map(),
@@ -946,7 +974,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 const perTurn = yield* Effect.forEach(
                   recent,
                   (each, index) =>
-                    Effect.map(turnChildren({ threadId, runId: each.runId }), children =>
+                    Effect.map(turnChildren({ threadId, runId: each.runId, until: index === 0 ? null : (recent[index - 1]?.createdAt ?? null) }), children =>
                       index === 0 && !RunStates.isTerminal(each.state) ? children : children.filter(child => child.state === 'running'),
                     ),
                   { concurrency: 2 },
@@ -955,12 +983,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 // A warm CLI session replays an earlier Agent call stamped with a later run, so the same subagent call sits
                 // in several recent turns: each child is listed once, as the newest turn that read it.
                 const seen = new Set<string>()
-                const children = perTurn.flat().filter(child => {
-                  const key = `${child.source}:${child.id}`
-                  if (seen.has(key)) return false
-                  seen.add(key)
-                  return true
-                })
+                const children = perTurn
+                  .flat()
+                  .filter(child => {
+                    const key = `${child.source}:${child.id}`
+                    if (seen.has(key)) return false
+                    seen.add(key)
+                    return true
+                  })
+                  .toSorted((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || a.startedAt - b.startedAt)
                 return children.length === 0 ? [] : [{ threadId, runId: turn.runId, children }]
               }),
             { concurrency: 4 },

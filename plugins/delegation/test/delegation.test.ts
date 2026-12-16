@@ -835,6 +835,66 @@ describe('the subagents of each running turn', () => {
     // Boots the local runtime (SQLite, every built-in) and runs one held lead turn and one held subagent turn.
     20_000,
   )
+
+  // Owner 2026-12-16: parent thread ae2be877 had 12 running subagents (agent.children) and its row listed only old CLI rows.
+  // Every delegation written under a CLI runtime turn was stored without `parent_run` (the caller check only took
+  // `agent.turn`), so delegation.running never listed it. A running child must show under its running turn, running first.
+  it.live(
+    'lists a running delegation whose parent run was never recorded under the running turn, running before settled',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'external lead' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Hold the thread while the children start.' }] })
+            const turn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'holder' })
+            // The turn is running and parked on its own hold call.
+            yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => message.parts.some(part => part._tag === 'ToolCall' && part.tool === 'fixture.hold')),
+              Stream.runHead,
+            )
+            const outside = agent('agent:worker', { scope: { thread: thread.id }, correlationId: 'none' })
+            const delegated = yield* kernel
+              .invoke(agentDelegate, {
+                threadId: thread.id,
+                tasks: [
+                  { task: 'Task: hold the line', agent: 'holder', title: 'legacy running' },
+                  { task: 'Task: count apples', agent: 'worker', title: 'legacy settled' },
+                ],
+              })
+              .pipe(Effect.provideService(CurrentInvocation, outside))
+            const settledRun = delegated.children[1]?.runId ?? ''
+            yield* kernel.stream(runsWatch, { runId: settledRun }).pipe(
+              Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+              Stream.runHead,
+            )
+            const rows = yield* kernel.invoke(delegationRunning, { threads: [thread.id] })
+            assert.deepStrictEqual(
+              rows[0]?.children.map(child => [child.name, child.state]),
+              [
+                ['legacy running', 'running'],
+                ['legacy settled', 'finished'],
+              ],
+              'both children show under the running turn without parent_run, running first',
+            )
+            const ofTurn = yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: turn.runId })
+            assert.deepInclude(
+              ofTurn.map(child => child.name),
+              'legacy running',
+            )
+            yield* Deferred.succeed(released, undefined)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
 })
 
 describe('the CLI subagents of a stopped turn', () => {

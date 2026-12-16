@@ -709,6 +709,18 @@ const styles = {
     color: 'fg',
     phone: { width: '100%', maxHeight: 'calc(100dvh - 190px)', padding: 1.5 },
   }),
+  previewError: css.class({
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 1,
+    width: 'min(560px, 100%)',
+    padding: 2,
+    borderRadius: 'lg',
+    backgroundColor: 'bg',
+    color: 'fg',
+  }),
   markdown: css.class({ fontSize: 'base', lineHeight: 'base' }),
   text: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'sm', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   frame: css.class({
@@ -1304,13 +1316,13 @@ const factsOf = (model: Model, row: Artifact): string => {
 const previewBody = DeliverablesDef.fragment((h, model: Model, preview: ArtifactPreview | null) => {
   if (preview === null && model.previewError !== '')
     return h.div
-      .class(styles.sheet)
+      .class(styles.previewError)
       .attr('data-deliverables-preview-error', '')
       .children(
-        PanelParts.error(h, {
-          message: model.previewError,
-          action: { label: 'Retry', onPress: DeliverablesMessage.RetryPreview({ id: model.open }) },
-        }),
+        h.p.attr('role', 'alert').class(panelClasses.error).children(model.previewError),
+        Button(h, { props: { type: 'button' }, onPress: DeliverablesMessage.RetryPreview({ id: model.open }) })
+          .class(buttonClasses.secondarySm)
+          .children('Retry'),
       )
   if (preview === null) return h.p.class(styles.loading).children('Reading…')
   switch (preview.kind) {

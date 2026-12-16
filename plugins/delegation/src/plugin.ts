@@ -488,12 +488,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
-          const rows = (yield* byRuns(input.runIds)).filter(row => row.parent_thread === input.parentThreadId)
-          if (rows.length === 0)
+          const found = (yield* byRuns(input.runIds)).filter(row => row.parent_thread === input.parentThreadId)
+          if (found.length === 0)
             return yield* new DelegationRefused({
               message: `no child of ${input.parentThreadId} has run ${input.runIds.join(', ')}`,
               hint: 'List children with agent.children.',
             })
+          // A child reports once: a trigger delivery replayed after a crash, or a retry of a failed wake, reports no
+          // message and wakes nobody for a child whose results the coordinator already read.
+          const rows = found.filter(row => row.reported_at === null)
+          if (rows.length === 0) return { messageId: '', runId: null, reported: [] }
           const settled = yield* Effect.forEach(rows, row =>
             Effect.gen(function* () {
               const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))

@@ -31,6 +31,7 @@ import {
   agentChildren,
   agentDelegate,
   delegationActivity,
+  delegationReport,
   delegationRunning,
   delegationSettled,
   delegationThreadSubagents,
@@ -240,6 +241,16 @@ describe('coordinator and subagents', () => {
             assert.include(reported, '### pears — completed')
 
             const children = yield* kernel.invoke(agentChildren, { threadId: thread.id })
+            // The report is idempotent: a replayed trigger or a retry of the wake reports no child a second time.
+            const firstChild = children[0]
+            assert.isDefined(firstChild)
+            const again = yield* kernel.invoke(delegationReport, { parentThreadId: thread.id, runIds: [firstChild.runId] })
+            assert.deepStrictEqual(again.reported, [], 'a child already reported is not reported again')
+            assert.strictEqual(again.runId, null, 'and the coordinator is not woken a second time')
+            const reportsAfter = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 })).messages.filter(message =>
+              message.parts.some(part => part._tag === 'Extension' && part.kind === 'delegation.results'),
+            )
+            assert.lengthOf(reportsAfter, 1, 'one report message for the batch, never a duplicate row in the timeline')
             assert.deepStrictEqual(children.map(child => [child.title, child.state, child.reported, child.result, child.depth]).toSorted(), [
               ['apples', 'completed', true, 'apples: 3', 1],
               ['pears', 'completed', true, 'pears: 5', 1],

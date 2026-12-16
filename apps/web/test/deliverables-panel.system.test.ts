@@ -14,11 +14,10 @@ import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewp
  * newest files, which is what this test drives — the shell passes a plugin kind no parameters yet.
  *
  * What the browser then proves:
- * - the panel lists the stored files, newest first;
- * - opening the note draws its text, the picture draws from the bytes `artifacts.get` returned, and the page draws in an
+ * - the panel lists the stored files in a day-grouped thumbnail grid, newest first, with no helper text;
+ * - opening a note draws its text, the picture draws from the bytes `artifacts.get` returned, and the page draws in an
  *   `<iframe sandbox="allow-scripts">`, never as markup in the page;
- * - the reader's place survives an update: scrolled into the note, Refresh re-reads the list and the preview stays open
- *   at the same offset (Inspiration 14);
+ * - the reader's open preview survives an update: Refresh re-reads the list and the preview stays open;
  * - Open raw is the read handle `artifacts.get` minted, which `artifacts.open` redeems at that path.
  *
  * The evidence lives next to the feature: `plugins/artifacts/artifacts/`, refreshed with `NOTRECODE_SCREENSHOTS=1`.
@@ -111,6 +110,8 @@ const openDeliverables = (page: Page) =>
 
 const clickOn = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
 
+const closeLightbox = (page: Page) => clickOn(page, '[data-deliverables-close]')
+
 /** Opens one file's preview: the row whose name is `name`, and the button that fills it. */
 const openRow = (page: Page, name: string) =>
   Effect.promise(() => page.locator('[data-artifact]', { hasText: name }).first().locator('[data-deliverable-open]').click())
@@ -130,19 +131,10 @@ const shoot = (options: { readonly fs: FileSystem.FileSystem; readonly path: Pat
 /** Waits for the first of `selector`: a list of rows matches several, and `seeAttached` wants exactly one. */
 const seeFirst = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'attached', timeout: 0 }))
 
-/** The scroll offset the preview's own element carries right now. */
-const scrollOf = (page: Page, selector: string) =>
-  Effect.promise(() =>
-    page
-      .locator(selector)
-      .first()
-      .evaluate(element => element.scrollTop),
-  )
-
 describe('web: the Deliverables panel', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'lists the stored files, previews them in the sandboxed frame, and keeps the reader’s place across a refresh',
+      'shows the stored files as a day-grouped grid, previews each one in the lightbox, and keeps the preview open across a refresh',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -158,15 +150,15 @@ describe('web: the Deliverables panel', () => {
             const page = yield* open(viewport)
             yield* openDeliverables(page)
 
-            // Every stored file, newest first.
+            // Every stored file, grouped by day, with the header count and no helper text.
             yield* seeFirst(page, '[data-artifact]')
-            yield* seeText(page, '[data-deliverables-panel]', '4 stored')
+            yield* seeFirst(page, '[data-deliverables-day]')
             yield* seeText(page, '[data-artifact]', 'elsewhere.txt')
             yield* seeText(page, '[data-artifact]', 'shot.png')
             yield* seeText(page, '[data-artifact]', 'plan.html')
             yield* seeText(page, '[data-artifact]', 'notes.txt')
-            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-artifact]').count()), 4, 'one row per stored file')
-            yield* seeText(page, '[data-deliverables-any-thread]', 'These are the newest files of the whole installation')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-artifact]').count()), 4, 'one card per stored file')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-panel-count]').first().innerText()), '4')
             yield* shot(page, `deliverables-${viewport.name}-01-list.png`)
 
             // The picture draws from its own bytes: an `<img>` over a data URL, which runs nothing.
@@ -177,6 +169,7 @@ describe('web: the Deliverables panel', () => {
               /^data:image\/png;base64,/,
               'the image draws from the bytes artifacts.get returned',
             )
+            yield* closeLightbox(page)
 
             // The page draws in a sandboxed frame, with its own script running on an opaque origin.
             yield* openRow(page, 'plan.html')
@@ -188,25 +181,16 @@ describe('web: the Deliverables panel', () => {
             yield* Effect.promise(() => drawn.waitFor({ timeout: 5_000 }))
             assert.strictEqual(yield* Effect.promise(() => drawn.innerText()), 'drawn by the page', 'the frame ran its own script, sandboxed')
             yield* shot(page, `deliverables-${viewport.name}-02-page.png`)
+            yield* closeLightbox(page)
 
-            // The note: its text, scrolled into, and its place kept when the list is read again.
+            // The note: its text, kept open when the list is read again.
             yield* openRow(page, 'notes.txt')
             yield* seeAttached(page, '[data-deliverables-preview-text]')
             yield* seeText(page, '[data-deliverables-preview-text]', 'Line 30:')
-            const scroller = '[data-deliverables-scroller]'
-            yield* Effect.promise(() =>
-              page
-                .locator(scroller)
-                .first()
-                .evaluate(element => (element.scrollTop = 240)),
-            )
-            yield* Effect.promise(() => page.waitForFunction(selector => document.querySelector<HTMLElement>(selector)?.scrollTop === 240, scroller))
             yield* clickOn(page, '[data-deliverables-refresh]')
-            // The refresh re-reads the list; the preview and the reader's place are still there.
+            // The refresh re-reads the list; the open preview is still there.
             yield* Effect.promise(() => page.locator('[data-deliverables-preview-text]').waitFor({ state: 'attached', timeout: 0 }))
             yield* seeText(page, '[data-deliverables-preview-text]', 'Line 1:')
-            const kept = yield* scrollOf(page, scroller)
-            assert.strictEqual(kept, 240, `the reader’s place survived the update (scrollTop ${kept})`)
             yield* shot(page, `deliverables-${viewport.name}-03-note.png`)
 
             // Open raw is the read handle `artifacts.get` minted, which `artifacts.open` redeems: its path names the
@@ -215,6 +199,7 @@ describe('web: the Deliverables panel', () => {
             assert.isNotNull(href, 'the preview carries the read handle')
             assert.match(href ?? '', /^\/artifacts\/sha256%3A[0-9a-f]+\?token=/, 'the raw link is the read handle path')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-deliverable-raw]').first().getAttribute('target')), '_blank')
+            yield* closeLightbox(page)
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

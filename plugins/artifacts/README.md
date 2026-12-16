@@ -14,7 +14,7 @@ Content-addressed files and images: message attachments, tool screenshots and an
 | ------------------- | -------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `artifacts.put`     | mutation | tool, MCP, `notre`, palette               | exactly one of `path` (read on the server, relative to the project; see Design 8), `url` (fetched by the server, public addresses only), `base64` (or a `data:` URL), `text`; `name?`, `mediaType?`, `thread?`, `pinned?`, `ttlSeconds?` → `Artifact` |
 | `artifacts.get`     | query    | tool, MCP, `notre`, palette, `@default`   | metadata + a short-lived read handle; bytes only with `include: 'text' \| 'base64'` (`maxChars` clips text)                                                                                                                                           |
-| `artifacts.list`    | query    | tool, MCP, `notre`, palette, `@default`   | keyset pages newest first, `thread?`, `limit` 1–200, `cursor`; `totalBytes`                                                                                                                                                                           |
+| `artifacts.list`    | query    | tool, MCP, `notre`, palette, `@default`   | keyset pages newest first, `thread?`, `kind?` (`image` \| `markdown` \| `page` \| `file`), `query?` (name or media type contains), `limit` 1–200, `cursor`; `totalBytes`                                                                              |
 | `artifacts.remove`  | mutation | tool (destructive), MCP, `notre`, palette | `confirm: true` required, no default                                                                                                                                                                                                                  |
 | `artifacts.prune`   | mutation | tool, MCP, `notre`, palette               | `confirm: true`; deletes unpinned artifacts past `expiresAt`; also runs at plugin start                                                                                                                                                               |
 | `artifacts.release` | mutation | tool (destructive), MCP, `notre`, palette | `holder` (`run:<runId>`, `space:<pageId>`) + `confirm: true`; drops that holder's holds and deletes what nothing else holds, then returns `removed` and `freedBytes`                                                                                  |
@@ -122,6 +122,25 @@ tiles for pages and files, sticky day headers and a date rail (hidden on a phone
 download and Jump to message. A message holding exactly two pictures pairs them as before/after side by side.
 `artifacts.media` reads through `messages.list` as the caller, and an image the agent names resolves only inside the
 thread's workspace. Not built: a virtual grid for thousands of pictures, use in the next message.
+
+## Design: the Deliverables panel
+
+The store's own files — including artifacts with no message — as a day-grouped thumbnail grid (`src/ui/deliverables.ts`),
+replicating Google Photos' and Apple Photos' sticky day library, Figma's file cards with one real preview per type,
+Slack Files' and Linear attachments' source context, and ChatGPT's library search/filters in the URL. Cards show an image
+thumbnail (`artifacts.get include: "thumbnail"`), the rendered start of a Markdown note (the shared
+`@notrecode/web-plugin/markdown` renderer), or a compact icon card for pages, text and other files; the filename and one
+source line (conversation title · `#turn`, from `artifacts.media` joined on the artifact URI) sit under the preview.
+Clicking the source runs `page.thread.open` + `page.timeline.message.reveal`; Cmd/Ctrl-click or middle-click opens a new
+tab. The lightbox (`Dialog`) steps the filtered grid with ← / →, closes on Escape, renders Markdown and text on the
+page's surface, keeps HTML pages in the `sandbox="allow-scripts"` frame and offers Open raw and Jump to message. Type,
+thread and name filters and the open item live in the URL (`PanelUrl`, per panel instance, `p.artifacts.*`), and the
+header carries no subtitle or helper lines. Tests: `test/deliverables-ui.effect.test.ts` (day sections, thumbnails,
+Markdown excerpt, lightbox arrows, source/new-tab clicks, URL filters, pagination, no write actions) and
+`apps/web/test/deliverables-panel.system.test.ts` (real app, 1280 and 390). Research and council:
+[research/deliverables-panel-2026-12-16.md](../../research/deliverables-panel-2026-12-16.md). Not built yet: a lightbox
+that crosses cursor pages (it steps the loaded, filtered set), srcset 2× thumbnails beyond the 256 px server thumbnail,
+and swipe between items on a phone; see [plans/31](../../plans/31-deferred.md).
 
 ## Tests
 

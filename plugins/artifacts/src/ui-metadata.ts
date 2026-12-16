@@ -9,13 +9,13 @@ import { Schema } from 'effect'
 export const deliverablesThreadParam = 'threadId'
 
 /**
- * The Deliverables panel (`VISION.md` line 118, "a view of deliverables"; `COMPARISON.md` "Rich artifacts"): one
- * thread's stored files, newest first, each previewed as an image, as text or as a page in the sandboxed frame the
- * conversation's cards use. Its kind is declared next to the plugin and its code is the island the page fetches from
- * `@notrecode/artifacts/ui/deliverables` when a panel first draws it, never with the page's first load.
+ * The Deliverables panel (`VISION.md` line 118, "a view of deliverables"; `COMPARISON.md` "Rich artifacts"): the
+ * store's files, or one thread's, as a day-grouped thumbnail grid with a real preview of images and Markdown, each
+ * card's source conversation and message, URL filters and a lightbox with ← →. Its kind is declared next to the plugin
+ * and its code is the island the page fetches from `@notrecode/artifacts/ui/deliverables` when a panel first draws it,
+ * never with the page's first load.
  *
- * `multiple: true`: the kind takes the `threadId` panel parameter, so a panel exists per thread (writing plugins, rule
- * 7), and two of them keep their own open preview and their own scroll place.
+ * `multiple: true`: two panels keep their own loaded pages, filters and open lightbox.
  */
 export const deliverablesPanel = {
   _tag: 'PanelKind',

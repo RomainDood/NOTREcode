@@ -5,6 +5,14 @@ import { kitSourcesFile, pageRoutesFile, pluginIslandsFile, themeDecorationsFile
 import { surfaceFiles } from '../plugin-surfaces/generate.ts'
 import { pluginLoadersFile } from '../composition/loaders.ts'
 import { contractLoadersFile } from '../plugin-contracts/generate.ts'
+import {
+  ciCircleciFile,
+  cliExposedFile,
+  docsReferenceFiles,
+  marketplaceFile,
+  pnpmLockFile,
+  sdkOperationsFile,
+} from '@notrecode/runtime-contracts/generated-paths'
 
 /**
  * The generated files, as one list every tool reads. `regen` writes them from source, the land tool restores them from
@@ -36,12 +44,10 @@ export interface Generated {
   readonly cwd?: 'root' | 'checkout'
 }
 
-const operationsFile = 'packages/sdk/src/generated/operations.ts'
-
 export const generated: ReadonlyArray<Generated> = [
   {
     name: 'pnpm-lock',
-    paths: ['pnpm-lock.yaml'],
+    paths: [pnpmLockFile],
     inputs: ['**/package.json', 'pnpm-workspace.yaml'],
     // pnpm ignores a lockfile it cannot parse and re-resolves it from the manifests: no marker parsing, no merge.
     regenerate: () => ['pnpm', 'install', '--lockfile-only', '--prefer-offline'],
@@ -49,14 +55,14 @@ export const generated: ReadonlyArray<Generated> = [
   },
   {
     name: 'packages/sdk',
-    paths: [operationsFile],
+    paths: [sdkOperationsFile],
     inputs: registryInputs,
-    regenerate: root => ['node', 'packages/sdk/src/bin/sdk-gen.ts', '--out', `${root}/${operationsFile}`],
-    verify: root => ['node', 'packages/sdk/src/bin/sdk-gen.ts', '--out', `${root}/${operationsFile}`, '--check'],
+    regenerate: root => ['node', 'packages/sdk/src/bin/sdk-gen.ts', '--out', `${root}/${sdkOperationsFile}`],
+    verify: root => ['node', 'packages/sdk/src/bin/sdk-gen.ts', '--out', `${root}/${sdkOperationsFile}`, '--check'],
   },
   {
     name: 'docs/reference',
-    paths: ['docs/reference/commands.md', 'docs/reference/config.md', 'docs/reference/operations.md'],
+    paths: docsReferenceFiles,
     inputs: [...registryInputs, 'apps/tui/src/**/*.ts', 'docs/src/**/*.ts'],
     regenerate: root => ['node', 'docs/src/main.ts', 'reference', '--reference-dir', `${root}/docs/reference`],
     verify: root => ['node', 'docs/src/main.ts', 'check', '--reference-dir', `${root}/docs/reference`],
@@ -88,7 +94,7 @@ export const generated: ReadonlyArray<Generated> = [
   },
   {
     name: 'cli-exposed',
-    paths: ['apps/cli/src/exposed/builtin-operations.gen.ts'],
+    paths: [cliExposedFile],
     inputs: registryInputs,
     regenerate: root => ['node', 'tooling/cli-exposed-snapshot/main.ts', root],
     verify: root => ['node', 'tooling/cli-exposed-snapshot/main.ts', root, '--check'],
@@ -113,7 +119,7 @@ export const generated: ReadonlyArray<Generated> = [
     // The marketplace data `plugins.catalog` serves: pitch, use cases, features and screenshots per plugin, so a build
     // carries its own catalog (plans/work/marketplace-plan.md D1).
     name: 'marketplace',
-    paths: ['plugins/plugin-manager/src/marketplace.gen.json'],
+    paths: [marketplaceFile],
     inputs: ['plugins/*/features.json', 'docs/catalog/*.md', 'docs/src/catalog.ts', 'docs/src/catalog-projection.ts', 'docs/src/marketplace-data.ts'],
     regenerate: root => ['node', 'docs/src/marketplace-data.ts', root],
     verify: root => ['node', 'docs/src/marketplace-data.ts', root, '--check'],
@@ -129,7 +135,7 @@ export const generated: ReadonlyArray<Generated> = [
   {
     // The copy of `ci.yml` CircleCI validates and runs: literal `runs-on`, no GitHub-only job (tooling/ci-circleci).
     name: 'ci-circleci',
-    paths: ['.circleci/github-actions-ci.yml'],
+    paths: [ciCircleciFile],
     inputs: ['.github/workflows/ci.yml', '.github/actions/**'],
     regenerate: root => ['node', 'tooling/ci-circleci/main.ts', root],
     verify: root => ['node', 'tooling/ci-circleci/main.ts', root, '--check'],
@@ -137,7 +143,7 @@ export const generated: ReadonlyArray<Generated> = [
 ]
 
 /** Every generated path, for a tool that restores them (the land script) or lints them. */
-export const generatedPaths: ReadonlyArray<string> = generated.flatMap(entry => entry.paths)
+export { generatedPaths } from '@notrecode/runtime-contracts/generated-paths'
 
 /**
  * One generator's whole cache input set: what it reads, and the files it owns. Its own outputs are part of the hash so a

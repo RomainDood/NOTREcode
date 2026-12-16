@@ -1,9 +1,10 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { aliasLevelsFile } from '@notrecode/runtime-contracts/generated-paths'
 import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 
 /** The one file this generator owns: the alias levels the CLI reads at boot. */
-export const aliasLevelsFile = 'apps/cli/src/command-aliases.gen.ts'
+export { aliasLevelsFile }
 
 class AliasLevelsStale extends Schema.TaggedError<AliasLevelsStale>()('AliasLevelsStale', { message: Schema.String, hint: Schema.String }) {}
 

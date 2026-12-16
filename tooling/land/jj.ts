@@ -1,6 +1,6 @@
 import { Console, Duration, Effect, FileSystem, Path, Schema, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { isGeneratedPath, isRegeneratedPath } from './generated.ts'
+import { GeneratedPaths } from '@notrecode/runtime-contracts/generated-paths'
 
 /**
  * Every jj write the land pipeline makes goes through `write`: it fails on a non-zero exit, on an error line on stderr,
@@ -503,7 +503,7 @@ const restoreGenerated = Effect.fn('generated restore')(function* (context: Cont
   const restored: Array<string> = []
   for (const commit of found) {
     const conflicts = yield* conflictedCommits(context, commit.changeId)
-    const generated = (conflicts[0]?.paths ?? []).filter(isGeneratedPath)
+    const generated = (conflicts[0]?.paths ?? []).filter(GeneratedPaths.isGeneratedPath)
     if (generated.length === 0) continue
     yield* write({
       context,
@@ -511,7 +511,7 @@ const restoreGenerated = Effect.fn('generated restore')(function* (context: Cont
       args: ['restore', '--from', trunk, '--to', commit.changeId, ...generated],
       verify: Effect.gen(function* () {
         const left = yield* resolveList(context, commit.changeId)
-        const stillGenerated = left.filter(isGeneratedPath)
+        const stillGenerated = left.filter(GeneratedPaths.isGeneratedPath)
         if (stillGenerated.length > 0) {
           return yield* new JjWriteNotVerified({
             message: `after restoring them from ${trunk}, ${commit.changeId} still conflicts on generated files`,
@@ -594,7 +594,7 @@ const workingCopyDiff = Effect.fn('working copy diff')(function* (context: Conte
 /** Fold the regenerated working copy into the tip: one commit per change, no separate `chore: regenerate`. */
 const foldRegeneratedOutput = Effect.fn('fold regenerated output')(function* (context: Context, tipChangeId: string) {
   const changed = yield* workingCopyDiff(context)
-  const unexpected = changed.filter(file => !isRegeneratedPath(file))
+  const unexpected = changed.filter(file => !GeneratedPaths.isRegeneratedPath(file))
   if (unexpected.length > 0) {
     return yield* new StepRefused({
       step: 'regen',

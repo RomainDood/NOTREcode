@@ -18,6 +18,7 @@
     "./doctor": "./src/doctor.ts",
     "./error-hints": "./src/error-hints.ts",
     "./exposure": "./src/exposure.ts",
+    "./generated-paths": "./src/generated-paths.ts",
     "./installation-directories": "./src/installation-directories.ts",
     "./kebab": "./src/kebab.ts",
     "./lazy-dns": "./src/lazy-dns.ts",

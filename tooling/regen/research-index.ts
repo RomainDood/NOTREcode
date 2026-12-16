@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { researchIndexFile } from '@notrecode/runtime-contracts/generated-paths'
 import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 
 /**
@@ -7,7 +8,7 @@ import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
  * newest first. It was a hand-kept table every research helper edited, so parallel lines conflicted in it at every
  * landing; a note now indexes itself by being written.
  */
-export const researchIndexFile = 'research/README.md'
+export { researchIndexFile }
 
 class ResearchIndexStale extends Schema.TaggedError<ResearchIndexStale>()('ResearchIndexStale', { message: Schema.String, hint: Schema.String }) {}
 

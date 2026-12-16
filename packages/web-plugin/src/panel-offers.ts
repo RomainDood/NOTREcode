@@ -35,22 +35,29 @@ const needsNamedValue = (kind: Pick<OfferablePanel, 'needs'>): boolean => (kind.
  * Every view the rail `+` and the new tab's launcher offer, in registry order: the new-tab picker itself and kinds
  * needing a named value are left out, and a thread view is offered only while `threadId` names the focused thread.
  */
-export const panelOffers = <K extends OfferablePanel>(kinds: ReadonlyArray<K>, options: { readonly threadId?: string | undefined } = {}): ReadonlyArray<K> => {
+const panelOffers = <K extends OfferablePanel>(kinds: ReadonlyArray<K>, options: { readonly threadId?: string | undefined } = {}): ReadonlyArray<K> => {
   const threadId = options.threadId ?? ''
   return kinds.filter(kind => kind.newTab !== true && !needsNamedValue(kind) && (!needsThread(kind) || threadId !== ''))
 }
 
 /** The views the rail `+` can still add: the offers not already on that rail (already there ones list as checked rows). */
-export const railAddOffers = <K extends OfferablePanel>(
+const railAddOffers = <K extends OfferablePanel>(
   kinds: ReadonlyArray<K>,
   options: { readonly threadId?: string | undefined; readonly onRail: ReadonlyArray<string> },
 ): ReadonlyArray<K> => panelOffers(kinds, options).filter(kind => !options.onRail.includes(kind.id))
 
 /** The params a view opens with from a menu of views: its focused thread when it shows one, else none. */
-export const offerParams = (
+const offerParams = (
   kind: Pick<OfferablePanel, 'params' | 'needs' | 'instanceKey'>,
   options: { readonly threadId?: string | undefined },
 ): Readonly<Record<string, string>> => {
   const threadId = options.threadId ?? ''
   return readsThread(kind) && threadId !== '' ? { threadId } : {}
+}
+
+/** The menu-offer policy both the rail `+` and the new tab's launcher read from the one registry. */
+export class PanelOffers {
+  static readonly of = panelOffers
+  static readonly railAdd = railAddOffers
+  static readonly params = offerParams
 }

@@ -1,7 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design'
-import { offerParams, railAddOffers } from '@notrecode/web-plugin/panel-offers'
+import { PanelOffers } from '@notrecode/web-plugin/panel-offers'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
@@ -392,7 +392,9 @@ const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArr
     const at = recent.indexOf(id)
     return at === -1 ? recent.length : at
   }
-  return railAddOffers(inputs.kinds, { threadId: inputs.focusedThreadId, onRail }).toSorted((a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title))
+  return PanelOffers.railAdd(inputs.kinds, { threadId: inputs.focusedThreadId, onRail }).toSorted(
+    (a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title),
+  )
 }
 
 /** The icon a folder picked, beside its name on a phone's sheet; none while it previews its views. */
@@ -475,7 +477,7 @@ const addContents = <M, R>(
     return wrap(
       LayoutMessage.OpenedPanel({
         kind: id,
-        params: found === undefined ? {} : offerParams(found, { threadId: inputs.focusedThreadId }),
+        params: found === undefined ? {} : PanelOffers.params(found, { threadId: inputs.focusedThreadId }),
         to: { _tag: 'Dock', side: options.side, index: options.end },
         move: true,
       }),

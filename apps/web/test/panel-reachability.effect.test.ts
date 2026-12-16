@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { offerParams, panelOffers, railAddOffers } from '@notrecode/web-plugin/panel-offers'
+import { PanelOffers } from '@notrecode/web-plugin/panel-offers'
 import { Effect } from 'effect'
 
 /**
  * Every panel a built-in plugin contributes is reachable from both views menus: the rail `+` and the new tab's
- * "Choose a view" launcher. Both read the same registry through `panelOffers`; this test reads every `ui-metadata`
+ * "Choose a view" launcher. Both read the same registry through `PanelOffers`; this test reads every `ui-metadata`
  * module the plugins ship, so a new kind that neither menu would list fails here the day it lands.
  *
  * Two declarations are deliberately not bare offers: the new-tab picker itself (`newTab`: the launcher) and a kind
@@ -50,8 +50,8 @@ describe('panel reachability', () => {
       assert.isAbove(kinds.length, 40, `only ${kinds.length} panel kinds were read from the plugins`)
       const expected = kinds.filter(bareOffer)
       const focused = 'thread-1'
-      const launcher = panelOffers(kinds, { threadId: focused })
-      const rail = railAddOffers(kinds, { threadId: focused, onRail: [] })
+      const launcher = PanelOffers.of(kinds, { threadId: focused })
+      const rail = PanelOffers.railAdd(kinds, { threadId: focused, onRail: [] })
       const launcherIds = new Set(launcher.map(kind => kind.id))
       const railIds = new Set(rail.map(kind => kind.id))
       assert.deepStrictEqual(
@@ -67,11 +67,11 @@ describe('panel reachability', () => {
       // The Branch map (params: ['threadId']) is the case the owner found missing: it opens on the focused thread.
       assert.include(launcherIds, 'branch-map')
       assert.include(railIds, 'branch-map')
-      assert.deepStrictEqual(offerParams(kinds.find(kind => kind.id === 'branch-map') ?? kinds[0]!, { threadId: focused }), {
+      assert.deepStrictEqual(PanelOffers.params(kinds.find(kind => kind.id === 'branch-map') ?? kinds[0]!, { threadId: focused }), {
         threadId: focused,
       })
       // With no thread focused a thread view is left out (it would open blank), and the two non-bare kinds stay out too.
-      const bare = panelOffers(kinds, { threadId: '' }).map(kind => kind.id)
+      const bare = PanelOffers.of(kinds, { threadId: '' }).map(kind => kind.id)
       assert.notInclude(bare, 'branch-map')
       assert.notInclude(bare, 'launcher')
       assert.notInclude(bare, 'plugin')

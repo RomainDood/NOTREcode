@@ -698,8 +698,10 @@ export const fleetPlugin = (options: FleetOptions) =>
                 : `\`notre runs timeline ${runId}\` shows the failing step; \`notre runs retry ${runId}\` resumes it without rerunning finished shards.`,
           })
         const encoded = yield* Effect.orDie(encodeTestsInput(input))
+        // A run a thread's agent started belongs to that thread, so its Working row can show the remote test run.
+        const thread = (yield* CurrentInvocation).scope.thread
         const summary = yield* kernel
-          .invoke(runsStart, { kind: testsRunKind, input: encoded })
+          .invoke(runsStart, { kind: testsRunKind, input: encoded, ...(thread === undefined ? {} : { threadId: thread }) })
           .pipe(Effect.mapError(error => failed(`the durable tests.run could not start: ${error.message}`)))
         if (summary.state !== 'completed') return yield* failed(`run ${summary.runId} is ${summary.state}: ${summary.reason ?? 'not finished'}`, summary.runId)
         const detail = yield* kernel.invoke(runsGet, { runId: summary.runId }).pipe(Effect.mapError(error => failed(error.message, summary.runId)))

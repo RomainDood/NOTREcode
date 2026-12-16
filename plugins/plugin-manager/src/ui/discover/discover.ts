@@ -26,6 +26,7 @@ import { matchesMarketQuery } from '../../market-match.ts'
 import { PluginTag, pluginTagTitles } from '@notrecode/runtime-contracts/plugin-tag'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
+import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
@@ -956,22 +957,8 @@ const styles = {
   grantActions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, '& > button': { phone: { minHeight: '44px' } } }),
 }
 
-/**
- * Each plugin's colour, the Agents directory's six identity tints (DSH's `AgentGlyph`): `tint` is the surface, `solid`
- * the square its glyph sits on. The theme sets both, so a dark page lifts them.
- */
-const tones = [
-  { tint: css.class({ backgroundColor: 'agent-1-subtle', color: 'agent-1' }), solid: css.class({ backgroundColor: 'agent-1', color: 'fg-inverse' }) },
-  { tint: css.class({ backgroundColor: 'agent-2-subtle', color: 'agent-2' }), solid: css.class({ backgroundColor: 'agent-2', color: 'fg-inverse' }) },
-  { tint: css.class({ backgroundColor: 'agent-3-subtle', color: 'agent-3' }), solid: css.class({ backgroundColor: 'agent-3', color: 'fg-inverse' }) },
-  { tint: css.class({ backgroundColor: 'agent-4-subtle', color: 'agent-4' }), solid: css.class({ backgroundColor: 'agent-4', color: 'fg-inverse' }) },
-  { tint: css.class({ backgroundColor: 'agent-5-subtle', color: 'agent-5' }), solid: css.class({ backgroundColor: 'agent-5', color: 'fg-inverse' }) },
-  { tint: css.class({ backgroundColor: 'agent-6-subtle', color: 'agent-6' }), solid: css.class({ backgroundColor: 'agent-6', color: 'fg-inverse' }) },
-] as const
-
-/** A stable hash of the plugin's id: it keeps one colour on every card, row and page. */
-const toneOf = (entry: MarketEntry) =>
-  tones[[...entry.id].reduce((hash, char) => (hash * 31 + (char.codePointAt(0) ?? 0)) % 9_973, 7) % tones.length] ?? tones[0]
+/** A stable hash of the plugin's id: it keeps one colour on every card, row and page (the shared view tint). */
+const toneOf = (entry: MarketEntry) => viewToneOf(entry.id)
 
 /** The glyph a plugin with no icon of its own wears: its first category's, else a package. */
 const categoryIcons = {

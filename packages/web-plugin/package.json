@@ -125,6 +125,7 @@
     "./tab-menu-view": "./src/tab-menu-view.ts",
     "./rail-offers": "./src/rail-offers.ts",
     "./panel-offers": "./src/panel-offers.ts",
+    "./view-tint": "./src/view-tint.ts",
     "./theme-painter": "./src/theme-painter.ts",
     "./unless-not-exposed": "./src/unless-not-exposed.ts",
     "./ui-source": "./src/ui-source.ts",

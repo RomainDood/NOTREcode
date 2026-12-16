@@ -8,6 +8,7 @@ import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { focusedThread } from '@notrecode/web-plugin/focused-thread'
 import { type OpenableView, PagePanels } from '@notrecode/web-plugin/page-panels'
 import { panelIcons } from '@notrecode/web-plugin/panel'
+import { viewToneClassOf } from '@notrecode/web-plugin/view-tint'
 import { grabHandle } from '@notrecode/web-plugin/grip'
 import { Effect, Layer, Option, Schema } from 'effect'
 
@@ -15,7 +16,7 @@ import { Effect, Layer, Option, Schema } from 'effect'
  * DSH's "Choose a view" (owner round 8, item 6): the views this page can open, each with its glyph, name and one line,
  * a search over them, and a pick that opens the view in this tab's place. The list comes from the same `panelOffers`
  * policy as the rail `+`: a view of one thread is offered while a thread is focused and opens on it. A view whose plugin
- * is off is left out.
+ * is off is left out. Each glyph wears its plugin's subtle identity tone, the one its Discover card has.
  */
 
 const View = Schema.Struct({
@@ -227,8 +228,6 @@ const styles = {
     width: '32px',
     height: '32px',
     borderRadius: 'md',
-    backgroundColor: 'bg-muted',
-    color: 'fg-muted',
     paneTight: { width: '20px', height: '20px', backgroundColor: 'transparent' },
   }),
   text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
@@ -374,7 +373,7 @@ const section = Def.fragment(
                 .on('click', () => LauncherMessage.Picked({ kind: view.kind }))
                 .children(
                   h.span
-                    .class(styles.glyph)
+                    .class(styles.glyph, viewToneClassOf({ id: view.kind, plugin: view.plugin }))
                     .attr('aria-hidden', 'true')
                     .children(h.span.class(view.icon ?? panelIcons.box)),
                   h.span

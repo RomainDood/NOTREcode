@@ -2,6 +2,7 @@ import type { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design'
 import { offerParams, railAddOffers } from '@notrecode/web-plugin/panel-offers'
+import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
 import type { Group, Panel, RailFolder } from '../layout/schema.ts'
@@ -103,6 +104,16 @@ const styles = {
     '&[data-insert="after"]::after': { content: '""', position: 'absolute', insetBlock: '6px', right: '-3px', width: '2px', backgroundColor: 'accent' },
   }),
   note: css.class({ margin: 0, paddingInline: 0.5, color: 'fg-muted', fontSize: 'sm' }),
+  // One view's glyph on its plugin's subtle identity tone (Discover's colours), 24 px so the wash reads in a menu row.
+  toneIcon: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 'none',
+    width: '24px',
+    height: '24px',
+    borderRadius: 'sm',
+  }),
   // The folder's icon picker (Arc's and Notion's): Auto (the preview of its views) then the declared icons, one row.
   icons: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.25, flex: 'none' }),
   iconChoice: css.class({
@@ -186,6 +197,7 @@ const railShown = <M, R>(inputs: RailPopoverInputs<M, R>, side: 'left' | 'right'
 interface ListedKind {
   readonly id: string
   readonly title: string
+  readonly plugin?: string
   /** More words the rail's search matches (`PanelKind.keywords`). */
   readonly keywords?: string
   readonly newTab?: boolean
@@ -340,7 +352,7 @@ const folderContents = <M, R>(inputs: RailPopoverInputs<M, R>, shown: FolderShow
                 .on('click', wrap(LayoutMessage.ClickedRail({ panel: panel.id })))
                 .children(
                   h.span
-                    .class(inputs.classes.railIcon)
+                    .class(styles.toneIcon, viewToneOf(kindPluginOf(inputs, panel.kind)).tint)
                     .attr('aria-hidden', 'true')
                     .children(h.span.class(inputs.iconOf(panel.kind))),
                   h.span.class(inputs.classes.railLabel).children(inputs.titleOf(panel)),
@@ -367,6 +379,8 @@ const folderContents = <M, R>(inputs: RailPopoverInputs<M, R>, shown: FolderShow
 
 const kindOfPanel = (inputs: { readonly kinds: ReadonlyArray<ListedKind> }, kind: string): ListedKind | undefined =>
   inputs.kinds.find(candidate => candidate.id === kind)
+
+const kindPluginOf = (inputs: { readonly kinds: ReadonlyArray<ListedKind> }, kind: string): string => kindOfPanel(inputs, kind)?.plugin ?? kind
 
 /**
  * What the rail `+` lists: every offer the shared registry policy allows (a thread view while one is focused, never one
@@ -406,7 +420,7 @@ const railRows = <M, R>(inputs: RailPopoverInputs<M, R>, rail: ReadonlyArray<Rai
       .children(
         member && h.span.class(styles.indent).attr('aria-hidden', 'true'),
         h.span
-          .class(inputs.classes.icon)
+          .class(styles.toneIcon, viewToneOf(kindPluginOf(inputs, panel.kind)).tint)
           .attr('aria-hidden', 'true')
           .children(h.span.class(inputs.iconOf(panel.kind))),
         h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
@@ -491,7 +505,7 @@ const addContents = <M, R>(
       .on('click', wrap(LayoutMessage.EditedRail({ edit: { _tag: 'SetHidden', panel: panel.id, hidden: checked } })))
       .children(
         h.span
-          .class(inputs.classes.icon)
+          .class(styles.toneIcon, viewToneOf(kindPluginOf(inputs, panel.kind)).tint)
           .attr('aria-hidden', 'true')
           .children(h.span.class(inputs.iconOf(panel.kind))),
         h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
@@ -540,7 +554,7 @@ const addContents = <M, R>(
                 .on('click', openKind(kind))
                 .children(
                   h.span
-                    .class(inputs.classes.icon)
+                    .class(styles.toneIcon, viewToneOf(kind.plugin ?? kind.id).tint)
                     .attr('aria-hidden', 'true')
                     .children(h.span.class(inputs.iconOf(kind.id))),
                   h.span.class(inputs.classes.grow).children(kind.title),

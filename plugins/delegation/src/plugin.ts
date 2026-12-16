@@ -11,7 +11,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsGet, runsKinds, runsList } from '@notrecode/runs'
 import { type Migration, migrate } from '@notrecode/storage'
-import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink, threadsModel } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink, threadsModel, ThreadTitles } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -358,8 +358,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const pending: Array<{ readonly child: Child; readonly model: string | undefined }> = []
           // One child after the other: a failure stops before more threads and turns are created, and titles keep task order.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast creation
-          for (const [index, task] of input.tasks.entries()) {
-            const title = task.title ?? `${parent.title.slice(0, 80)} · subtask ${index + 1}`
+          for (const task of input.tasks) {
+            const title = task.title ?? ThreadTitles.fromMessage(task.task)
             // Delegation reports its children itself (`delegation.report`), so the generic creator notice opts out here.
             const create = parent.project === null ? { title, notifyCreator: false } : { title, notifyCreator: false, project: parent.project }
             const child = yield* kernel.invoke(threadsCreate, create).pipe(Effect.mapError(failure('threads.create')))

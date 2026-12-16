@@ -4,7 +4,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { modelsInvoke, modelsRecommend } from '@notrecode/models/contracts'
-import { type Message, messagesList, messagesSend, threadsGet, threadsRename, ThreadTitles } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, threadsGet, threadsRename, ThreadTitles, threadsTree } from '@notrecode/threads/contracts'
 import { Cause, Effect, Stream } from 'effect'
 import type { ThreadTitlesConfig } from './config.ts'
 import {
@@ -29,12 +29,23 @@ const textOf = (message: Message): string =>
     .join('\n')
     .trim()
 
-/** The first message a person wrote and the first answer after it, read from the start of the thread. */
+/**
+ * The first message a person wrote and the first answer after it, read from the start of the thread. A thread with no
+ * message from a person (a subagent's own) is read from its first message with text and the first agent text from it.
+ */
 const firstExchangeOf = (messages: ReadonlyArray<Message>) => {
-  const prompt = messages.find(message => message.author.kind === 'human' && textOf(message) !== '')
-  if (prompt === undefined) return undefined
-  const answer = messages.find(message => message.seq > prompt.seq && message.author.kind === 'agent' && textOf(message) !== '')
-  return { prompt, answer }
+  const spoke = (message: Message) => textOf(message) !== ''
+  const person = messages.find(message => message.author.kind === 'human' && spoke(message))
+  if (person !== undefined) {
+    const answer = messages.find(message => message.seq > person.seq && message.author.kind === 'agent' && spoke(message))
+    return { prompt: person, answer }
+  }
+  const first = messages.find(spoke)
+  if (first === undefined) return undefined
+  const answer =
+    messages.find(message => message.seq > first.seq && message.author.kind === 'agent' && spoke(message)) ??
+    (first.author.kind === 'agent' ? first : undefined)
+  return { prompt: first, answer }
 }
 
 const suggestionOf = (config: ThreadTitlesConfig) => {
@@ -69,7 +80,13 @@ const suggestionOf = (config: ThreadTitlesConfig) => {
           model,
           system: titleSystem,
           messages: [
-            { role: 'user', content: titlePrompt({ prompt: textOf(exchange.prompt), answer: exchange.answer === undefined ? '' : textOf(exchange.answer) }) },
+            {
+              role: 'user',
+              content: titlePrompt({
+                prompt: textOf(exchange.prompt),
+                answer: exchange.answer === undefined || exchange.answer.id === exchange.prompt.id ? '' : textOf(exchange.answer),
+              }),
+            },
           ],
           maxOutputTokens: config.maxOutputTokens ?? defaultMaxOutputTokens,
         })
@@ -93,21 +110,34 @@ const suggestionOf = (config: ThreadTitlesConfig) => {
     }).pipe(Effect.withSpan('thread title suggest'))
 }
 
+/** Whether `threadId` hangs under its parent as a subagent's own thread (a CLI subagent's mirror or a delegation). */
+const subagentThreadOf = (kernel: KernelShape, threadId: string) =>
+  kernel.invoke(threadsTree, { threadId }).pipe(
+    Effect.map(tree => tree.nodes.some(node => node.thread.id === threadId && (node.parent?.kind === 'subagent' || node.parent?.kind === 'delegation'))),
+    Effect.orElseSucceed(() => false),
+  )
+
 /**
- * Retitles a thread once, after its first answer: only a thread a person started (no fork, no import, no subagent), only
- * while its title is still the one its first message gave it, and only if nobody renamed it while the title was asked
- * for. A title a person typed is never replaced.
+ * Retitles a thread once, after its first answer: a thread a person started (no fork or import), or a subagent's thread
+ * whose title is still the generic one (`Subagent`) or the first line of its task, and only if nobody renamed it while the
+ * title was asked for. A title a person typed is never replaced.
  */
 const retitle = (input: typeof threadsRetitle.input.Type) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsGet, { thread: input.thread })
     const kept = (skipped: RetitleSkip) => ({ title: thread.title, renamed: false, skipped })
-    if (thread.forkedFrom !== null || thread.importedFrom !== null || thread.createdBy.kind !== 'human') return kept('not-started-by-a-person')
+    if (thread.forkedFrom !== null || thread.importedFrom !== null) return kept('not-started-by-a-person')
     const page = yield* kernel.invoke(messagesList, { thread: thread.id, order: 'asc', limit: firstExchangeMessages })
     const exchange = firstExchangeOf(page.messages)
-    if (exchange?.answer?.id !== input.answer) return kept('not-first-answer')
-    if (thread.title !== ThreadTitles.fromMessage(textOf(exchange.prompt))) return kept('named')
+    if (exchange === undefined || exchange.answer?.id !== input.answer) return kept('not-first-answer')
+    const byPerson = thread.createdBy.kind === 'human'
+    if (!byPerson && !(yield* subagentThreadOf(kernel, thread.id))) return kept('not-started-by-a-person')
+    const unnamed =
+      thread.title === 'Subagent' ||
+      thread.title === ThreadTitles.fromMessage(textOf(exchange.prompt)) ||
+      thread.title === ThreadTitles.fromParts(page.messages[0]?.parts ?? [])
+    if (!unnamed) return kept('named')
     const suggestion = yield* kernel.invoke(threadsSuggestTitle, { thread: thread.id })
     if (suggestion.title === thread.title) return kept('same-title')
     const current = yield* kernel.invoke(threadsGet, { thread: thread.id })

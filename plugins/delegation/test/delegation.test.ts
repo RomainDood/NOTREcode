@@ -22,6 +22,7 @@ import {
   threadsLink,
   threadsModel,
   threadsTree,
+  ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { runsCancel, runsList, runsWatch } from '@notrecode/runs'
@@ -425,8 +426,19 @@ describe('coordinator and subagents', () => {
             const thread = yield* kernel.invoke(threadsCreate, { title: 'self' })
             // Before the fix the task was authored by agent:worker itself, so the child had `NothingToRun`.
             const delegated = yield* kernel
-              .invoke(agentDelegate, { threadId: thread.id, tasks: [{ task: 'Task: count apples', agent: 'worker', title: 'apples' }] })
+              .invoke(agentDelegate, {
+                threadId: thread.id,
+                tasks: [
+                  { task: 'Task: count apples', agent: 'worker', title: 'apples' },
+                  { task: 'Task: count pears\nwith the detail', agent: 'worker' },
+                ],
+              })
               .pipe(Effect.provideService(CurrentInvocation, agent('agent:worker', { scope: { thread: thread.id }, correlationId: 'none' })))
+            assert.strictEqual(
+              delegated.children[1]?.title,
+              ThreadTitles.fromMessage('Task: count pears\nwith the detail'),
+              'an untitled task names its child thread from the task’s first line',
+            )
             const child = delegated.children[0]?.threadId ?? ''
             const task = (yield* kernel.invoke(messagesList, { thread: child, limit: 5 })).messages[0]
             assert.deepInclude(task?.author, { id: `delegation:${thread.id}`, kind: 'automation' })

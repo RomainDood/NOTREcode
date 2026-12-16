@@ -7,7 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@notrecode/models'
-import { messagesSend, threadsCreate, threadsGet, threadsRename, ThreadTitles } from '@notrecode/threads/contracts'
+import { messagesSend, threadsCreate, threadsGet, threadsLink, threadsRename, ThreadTitles } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Queue } from 'effect'
 import type { Prompt } from 'effect/ai'
@@ -126,6 +126,35 @@ describe('thread-titles', () => {
           assert.deepStrictEqual(yield* settled, { renamed: false, skipped: 'not-started-by-a-person' })
           assert.strictEqual(yield* titleOf(kernel, child.id), 'count apples')
           assert.strictEqual(prompts.length, 0)
+        }),
+    }),
+  )
+
+  it.effect("names a subagent's own thread when its title is only the generic one or its task's first line", () =>
+    titled({
+      turns: [{ text: ['Map the plugin loader'] }, { text: ['Find the task runner'] }],
+      use: ({ kernel, prompts, settled }) =>
+        Effect.gen(function* () {
+          const parent = yield* kernel.invoke(threadsCreate, { title: 'Parent' }).pipe(withInvocation(alice))
+          const task = 'Read plugins/delegation and list what it contributes\nwith more detail'
+          const child = yield* kernel.invoke(threadsCreate, { title: ThreadTitles.fromMessage(task) }).pipe(withInvocation(agent))
+          yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'subagent' }).pipe(withInvocation(agent))
+          yield* kernel.invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: task }] }).pipe(withInvocation(agent))
+          assert.deepStrictEqual(yield* settled, { renamed: true, skipped: null })
+          assert.strictEqual(yield* titleOf(kernel, child.id), 'Map the plugin loader')
+          assert.include(promptText(prompts[0]!), 'Read plugins/delegation')
+
+          const generic = yield* kernel.invoke(threadsCreate, { title: 'Subagent' }).pipe(withInvocation(agent))
+          yield* kernel.invoke(threadsLink, { threadId: generic.id, parentId: parent.id, kind: 'subagent' }).pipe(withInvocation(agent))
+          yield* kernel
+            .invoke(messagesSend, {
+              thread: generic.id,
+              parts: [{ _tag: 'ToolCall', callId: 'c1', tool: 'Bash', input: { command: 'echo hi' } }],
+            })
+            .pipe(withInvocation(agent))
+          yield* kernel.invoke(messagesSend, { thread: generic.id, parts: [{ _tag: 'Text', text: 'Ran the command.' }] }).pipe(withInvocation(agent))
+          assert.deepStrictEqual(yield* settled, { renamed: true, skipped: null })
+          assert.strictEqual(yield* titleOf(kernel, generic.id), 'Find the task runner')
         }),
     }),
   )

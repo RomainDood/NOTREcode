@@ -9,6 +9,10 @@ describe("a CLI subagent's own thread", () => {
       assert.strictEqual(SubagentThreads.title(SubagentThreads.nameOf({ description: 'Map the plugin', prompt: 'Read it' })), 'Map the plugin')
       assert.strictEqual(SubagentThreads.title(SubagentThreads.nameOf({ prompt: 'Find the fold\nand report' })), 'Find the fold')
       assert.strictEqual(SubagentThreads.title(null), 'Subagent')
+      // Owner 2026-12-16: a launch that names no subagent is named by its task's or first message's first line.
+      assert.strictEqual(SubagentThreads.title(null, 'Find the fold'), 'Find the fold')
+      assert.strictEqual(SubagentThreads.title(null, 'untitled'), 'Subagent')
+      assert.strictEqual(SubagentThreads.title('Map the plugin', 'Read it'), 'Map the plugin')
       const launch = { description: 'Map', prompt: 'Read plugins/delegation' }
       assert.deepStrictEqual(SubagentThreads.partsOf({ _tag: 'Started', background: true, name: null, task: null, model: null }, launch), [
         { _tag: 'Text', text: 'Read plugins/delegation' },

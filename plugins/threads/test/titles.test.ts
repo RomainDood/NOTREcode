@@ -29,4 +29,10 @@ describe('a thread title from its first message', () => {
     assert.strictEqual(ThreadTitles.fromMessage('\u001B[0m\n  \nsecond line'), 'second line')
     assert.strictEqual(ThreadTitles.fromMessage('   '), 'untitled')
   })
+
+  it('reads a message whose first part is a call from its text, else the call and its argument', () => {
+    assert.strictEqual(ThreadTitles.fromParts([{ _tag: 'Text', text: 'Fix the login page\nmore' }]), 'Fix the login page')
+    assert.strictEqual(ThreadTitles.fromParts([{ _tag: 'ToolCall', tool: 'Bash', input: { command: 'jj status', description: 'status' } }]), 'Bash jj status')
+    assert.strictEqual(ThreadTitles.fromParts([{ _tag: 'ToolResult' }]), 'untitled')
+  })
 })

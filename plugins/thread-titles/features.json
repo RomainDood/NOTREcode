@@ -4,7 +4,7 @@
     {
       "id": "title-after-first-answer",
       "title": "A thread is named in a few words after its first answer",
-      "summary": "Off by default. Once enabled, the first agent answer in a thread a person started runs threads.retitle, which asks threads.suggestTitle for a short title (the cheapest available model, or thread-titles.model) and renames the thread with it, but only while its title is still the one its first message gave it: a title a person typed before or during the call wins, a fork, an import or an agent-started thread keeps its name, and later answers ask nothing. threads.retitle says why a title stayed (skipped: not-first-answer, not-started-by-a-person, named, renamed-meanwhile, same-title).",
+      "summary": "Off by default. Once enabled, the first agent answer in a thread a person started runs threads.retitle, which asks threads.suggestTitle for a short title (the cheapest available model, or thread-titles.model) and renames the thread with it, but only while its title is still the one its first message gave it: a title a person typed before or during the call wins, a fork or an import keeps its name, an agent-started thread without a subagent link keeps its name, a subagent's own thread is renamed while its title is only Subagent or its task's first line, and later answers ask nothing. threads.retitle says why a title stayed (skipped: not-first-answer, not-started-by-a-person, named, renamed-meanwhile, same-title).",
       "surfaces": ["agent"],
       "operations": ["threads.retitle", "threads.suggestTitle", "threads.rename"],
       "settings": ["thread-titles.model", "thread-titles.maxOutputTokens"],
@@ -24,6 +24,11 @@
           "kind": "unit",
           "file": "plugins/thread-titles/test/thread-titles.test.ts",
           "test": "leaves a thread an agent started under its own name alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/thread-titles.test.ts",
+          "test": "names a subagent's own thread when its title is only the generic one or its task's first line"
         }
       ]
     },

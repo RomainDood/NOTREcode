@@ -21,6 +21,7 @@ import {
   threadsGet,
   threadsLink,
   threadsModel,
+  ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
 import { projectsList } from '@notrecode/threads/projects'
@@ -734,12 +735,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * The thread a subagent is mirrored into, made (and linked under this thread) the first time it reports. It records
      * the route the subagent runs on, so its header and composer name this runtime, account and model, not a default.
      */
-    const subagentThread = (launch: string, started: { readonly name: string | null; readonly model: string | null } | null) =>
+    const subagentThread = (
+      launch: string,
+      started: { readonly name: string | null; readonly model: string | null } | null,
+      first: ReadonlyArray<MessagePart>,
+    ) =>
       Effect.gen(function* () {
         const known = subagentThreads.get(launch)
         if (known !== undefined) return { threadId: known, made: false }
         const launchInput = toolInputs.get(launch)?.input
-        const title = SubagentThreads.title(started?.name ?? SubagentThreads.nameOf(launchInput))
+        const title = SubagentThreads.title(started?.name ?? SubagentThreads.nameOf(launchInput), ThreadTitles.fromParts(first))
         const made = yield* kernel.invoke(threadsCreate, input.project === undefined ? { title } : { title, project: input.project }).pipe(withInvocation(as))
         yield* kernel.invoke(threadsLink, { threadId: made.id, parentId: input.threadId, kind: 'subagent' }).pipe(withInvocation(as))
         subagentThreads.set(launch, made.id)
@@ -930,7 +935,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (event.activity._tag === 'Started') startedByLaunch.set(launch, { name: event.activity.name, model: event.activity.model })
             const own = SubagentThreads.partsOf(event.activity, toolInputs.get(launch)?.input)
             if (own.length === 0) continue
-            const child = yield* subagentThread(launch, startedByLaunch.get(launch) ?? null).pipe(
+            const child = yield* subagentThread(launch, startedByLaunch.get(launch) ?? null, own).pipe(
               Effect.catchCause(cause => Effect.as(Effect.logWarning('a subagent could not get a thread of its own', { cause }), null)),
             )
             if (child === null) continue

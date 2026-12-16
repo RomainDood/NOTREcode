@@ -26,10 +26,12 @@ const resumedAgent = (input: SubagentJson) => Option.getOrUndefined(Option.map(d
 const nameOf = (input: SubagentJson | undefined) =>
   Option.getOrNull(Option.flatMap(decodeLaunch(input), value => Option.fromNullishOr(value.description ?? value.prompt?.split('\n')[0])))
 
-const title = (name: string | null) => {
+/** Its launch's name, else the first line of its task or first message (`untitled` when there is none), else `Subagent`. */
+const title = (name: string | null, fallback?: string | null) => {
   const line = (name ?? '').replace(/\s+/gu, ' ').trim()
-  if (line === '') return 'Subagent'
-  return line.length > titleLength ? `${line.slice(0, titleLength - 1)}…` : line
+  if (line !== '') return line.length > titleLength ? `${line.slice(0, titleLength - 1)}…` : line
+  const fromLine = (fallback ?? '').trim()
+  return fromLine === '' || fromLine === 'untitled' ? 'Subagent' : fromLine
 }
 
 /**

@@ -65,7 +65,7 @@ export const threadsRetitle = defineOperation({
   id: 'threads.retitle',
   kind: 'mutation',
   description:
-    'Renames a thread with the title `threads.suggestTitle` gives, once its first answer arrived: only a thread a person started (no fork, import or subagent), only while its title is still the one its first message gave it, and not when someone renamed it during the call. `skipped` says why a title stayed. Runs only when the thread-titles plugin titles a thread after its first exchange.',
+    'Renames a thread with the title `threads.suggestTitle` gives, once its first answer arrived: a thread a person started (no fork or import), or a subagent’s own thread while its title is still the generic one or its task’s first line, and not when someone renamed it during the call. `skipped` says why a title stayed. Runs only when the thread-titles plugin titles a thread after its first exchange.',
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     answer: Schema.String.annotate({ description: 'The id of the thread’s first agent answer; any other message is skipped.' }),

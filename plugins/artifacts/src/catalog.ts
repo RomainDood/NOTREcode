@@ -129,13 +129,8 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
     const params: Array<string | number> = []
     if (options.thread !== undefined) {
       const linked = options.threadIds ?? []
-      if (linked.length === 0) {
-        conditions.push('thread = ?')
-        params.push(options.thread)
-      } else {
-        conditions.push(`(thread = ? OR id IN (${linked.map(() => '?').join(', ')}))`)
-        params.push(options.thread, ...linked)
-      }
+      conditions.push(linked.length === 0 ? 'thread = ?' : `(thread = ? OR id IN (${linked.map(() => '?').join(', ')}))`)
+      params.push(options.thread, ...linked)
     }
     const name = "LOWER(COALESCE(name, ''))"
     const mediaType = 'LOWER(media_type)'

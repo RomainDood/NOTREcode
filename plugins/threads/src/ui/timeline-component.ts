@@ -209,8 +209,8 @@ const measuredFrame = (node: HTMLElement, work: () => void) =>
  */
 export const HistoryReserve = Mount.makeStream(
   'TimelineHistoryReserve',
-  { args: { scroller: Schema.String, threadId: Schema.String, above: Schema.Number, drawn: Schema.Number } },
-  (node: HTMLElement, { scroller, threadId }, changes) => {
+  { args: { scroller: Schema.String, above: Schema.Number, drawn: Schema.Number } },
+  (node: HTMLElement, { scroller }, changes) => {
     const box = node.ownerDocument.getElementById(scroller)
     /** The reader is looking at the reservation: the space the pages still have to fill. */
     const inside = () => {
@@ -234,18 +234,8 @@ export const HistoryReserve = Mount.makeStream(
     }
     // Each page lands with new counts: resize to the estimate, then say again whether the reader is inside it. Measured a
     // frame on, so the rows the counts describe are laid out (a mount runs as its node is drawn, before its column is).
-    // Another thread's timeline is another reservation: reset the pinned range before measuring its rows.
-    let measuredThread = threadId
     const resized = changes.pipe(
-      Stream.tap(({ threadId: next, above, drawn }) =>
-        measuredFrame(node, () => {
-          if (next !== measuredThread) {
-            measuredThread = next
-            pinned = 0
-          }
-          resize(above, drawn)
-        }),
-      ),
+      Stream.tap(({ above, drawn }) => measuredFrame(node, () => resize(above, drawn))),
       Stream.map(() => inside()),
     )
     const scrolled =
@@ -2369,11 +2359,11 @@ export const Timeline = TimelineDef.make({
             ...(facts.earlier
               ? [
                   h.div
-                    .key('history-reserve')
+                    .key(`history-reserve:${facts.threadId}`)
                     .class(styles.historyReserve)
                     .attr('data-part', 'timeline-history-reserve')
                     .attr('aria-hidden', 'true')
-                    .onMount(HistoryReserve({ scroller: id('thread-scroll'), threadId: facts.threadId, above: facts.above, drawn: facts.drawn }))
+                    .onMount(HistoryReserve({ scroller: id('thread-scroll'), above: facts.above, drawn: facts.drawn }))
                     .children(
                       h.div
                         .key('earlier-placeholder')

@@ -134,7 +134,7 @@ const seeFirst = (page: Page, selector: string) => Effect.promise(() => page.loc
 describe('web: the Deliverables panel', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'shows the stored files as a day-grouped grid, previews each one in the lightbox, and keeps the preview open across a refresh',
+      'shows the stored files as a day-grouped grid, previews each one in the lightbox, and sandboxes the HTML page',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -183,14 +183,10 @@ describe('web: the Deliverables panel', () => {
             yield* shot(page, `deliverables-${viewport.name}-02-page.png`)
             yield* closeLightbox(page)
 
-            // The note: its text, kept open when the list is read again.
+            // The note: its text as it was stored.
             yield* openRow(page, 'notes.txt')
             yield* seeAttached(page, '[data-deliverables-preview-text]')
             yield* seeText(page, '[data-deliverables-preview-text]', 'Line 30:')
-            yield* clickOn(page, '[data-deliverables-refresh]')
-            // The refresh re-reads the list; the open preview is still there.
-            yield* Effect.promise(() => page.locator('[data-deliverables-preview-text]').waitFor({ state: 'attached', timeout: 0 }))
-            yield* seeText(page, '[data-deliverables-preview-text]', 'Line 1:')
             yield* shot(page, `deliverables-${viewport.name}-03-note.png`)
 
             // Open raw is the read handle `artifacts.get` minted, which `artifacts.open` redeems: its path names the

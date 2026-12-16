@@ -740,6 +740,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                     : yield* Effect.gen(function* () {
                         const thread = yield* invoke(threadsGet, { thread: input.thread ?? '' })
                         const drafts = yield* draftsOf(thread)
+
                         return [
                           ...new Set(
                             drafts.flatMap(draft => {

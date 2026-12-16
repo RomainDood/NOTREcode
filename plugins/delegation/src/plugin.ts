@@ -589,6 +589,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               title: child.title,
               state: child.state,
               text: (child.text ?? '').slice(0, 2_000),
+              ...(child.reason === null ? {} : { reason: child.reason }),
             })),
             resumed: settled.filter(child => resumedRuns.has(child.runId)).map(child => ({ threadId: child.threadId, title: child.title })),
           } satisfies DelegationResults

@@ -101,9 +101,9 @@ export const callSubagentItems = ['Agent', 'Task', 'SendMessage'].map(
 )
 
 /**
- * The moment the subagents reported back (DSH's "Subagent run completed 22:04", owner round 11, r11-img4): the message
- * `delegation.report` posts to the coordinator, drawn from its `delegation.results` part in place of its text as one
- * line; each child's state and outcome are the delegating turn's subagent list.
+ * The subagents' reports in the coordinator's thread (owner 2026-12-16): each `delegation.results` part draws the
+ * reporting subagents by title, outcome and one-line result (a failed one says what failed), and consecutive reports group
+ * into one row (`group`) instead of a stack of identical "subagent reported back" lines.
  */
 export const resultsNoticeItem = {
   _tag: 'SlotItem',
@@ -111,6 +111,7 @@ export const resultsNoticeItem = {
   slot: 'timeline.part:delegation.results',
   id: 'delegation.results',
   title: 'Subagent results',
+  group: true,
   source: { _tag: 'Island', module: '@notrecode/delegation/ui/results-notice' },
 } satisfies UiContribution
 

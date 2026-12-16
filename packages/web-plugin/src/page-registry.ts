@@ -11,6 +11,8 @@ import type { ToolView } from '@notrecode/runtime-contracts/ui'
 export interface PageRegistry {
   /** Whether `slot` holds an item that draws, so a view with its own fallback can choose it first. */
   readonly hasItems: (slot: string) => boolean
+  /** Whether the item of `slot` draws once for a run of consecutive same-kind parts (`SlotItem.group`). */
+  readonly groups: (slot: string) => boolean
   /** How the timeline draws a tool's row (`ToolView`), by the tool the call names. */
   readonly toolView: (tool: string) => ToolView | undefined
   /** Increments on every registration change; `subscribe` calls back after each, so a draw follows a view that joined late. */
@@ -18,7 +20,7 @@ export interface PageRegistry {
   readonly subscribe: (listener: () => void) => () => void
 }
 
-const empty: PageRegistry = { hasItems: () => false, toolView: () => undefined, version: () => 0, subscribe: () => () => undefined }
+const empty: PageRegistry = { hasItems: () => false, groups: () => false, toolView: () => undefined, version: () => 0, subscribe: () => () => undefined }
 
 let registry: PageRegistry = empty
 

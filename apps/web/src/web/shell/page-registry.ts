@@ -75,6 +75,7 @@ pageSlots.provide(pageSlotSource(pageRegistry))
 // whether a slot holds an item it must draw, and how a tool's row draws. The thread panel reads it after 4f-panel.
 pluginPageRegistry.provide({
   hasItems: slot => pageRegistry.slotItems(slot).length > 0,
+  groups: slot => pageRegistry.slotItems(slot).some(item => item.group === true),
   toolView: pageRegistry.toolView,
   version: pageRegistry.version,
   subscribe: pageRegistry.subscribe,

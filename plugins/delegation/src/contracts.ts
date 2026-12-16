@@ -324,7 +324,17 @@ export const delegationReport = defineOperation({
  * draws it as DSH's “Subagent run completed” notices (`timeline.part:delegation.results`).
  */
 export const DelegationResults = Schema.Struct({
-  children: Schema.Array(Schema.Struct({ threadId: Schema.String, runId: Schema.String, title: Schema.String, state: Schema.String, text: Schema.String })),
+  children: Schema.Array(
+    Schema.Struct({
+      threadId: Schema.String,
+      runId: Schema.String,
+      title: Schema.String,
+      state: Schema.String,
+      text: Schema.String,
+      /** Why its run ended as it did (a failure's error), when the run reported one; absent on older reports. */
+      reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
+  ),
   resumed: Schema.Array(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
   /** The coordinator's turn that delegated them, whose subagent list the notice links to; absent outside a turn. */
   turnRunId: Schema.optionalKey(Schema.String),

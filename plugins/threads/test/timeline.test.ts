@@ -820,6 +820,48 @@ describe('timeline model changes', () => {
         ['Prose'],
       )
     })
+
+    // Owner 2026-12-16: consecutive reports are one row, each part kept in `parts`; a row between them ends the run.
+    it('groups consecutive parts of a kind whose slot item declares group, and keeps a gap of another row', () => {
+      const drawn = (kind: string) => kind === 'delegation.results'
+      const next = message(6, { id: 'delegation:t1', kind: 'automation', installation: null }, [
+        { _tag: 'Text', text: 'Subagent result (1 reported):\n\n### Lexer — failed' },
+        { _tag: 'Extension', kind: 'delegation.results', data: { children: [], resumed: [], next: true } },
+      ])
+      const grouped = rows(input({ messages: [report, next], partViews: drawn, partGroups: drawn }))
+      assert.deepStrictEqual(grouped, [
+        {
+          _tag: 'Part',
+          key: 'part:m5:1',
+          kind: 'delegation.results',
+          messageId: 'm5',
+          data: { children: [], resumed: [] },
+          at: 6,
+          parts: [
+            { messageId: 'm5', at: 5, data: { children: [], resumed: [] } },
+            { messageId: 'm6', at: 6, data: { children: [], resumed: [], next: true } },
+          ],
+        },
+      ])
+      const separated = rows(
+        input({
+          messages: [report, message(6, agent, [{ _tag: 'Text', text: 'Noted.' }]), { ...report, id: 'm7' }],
+          partViews: drawn,
+          partGroups: drawn,
+        }),
+      )
+      assert.deepStrictEqual(
+        separated.map(item => item._tag),
+        ['Part', 'Prose', 'Part'],
+        'a row between two reports ends the run',
+      )
+      const ungrouped = rows(input({ messages: [report, next], partViews: drawn }))
+      assert.deepStrictEqual(
+        ungrouped.map(item => item._tag),
+        ['Part', 'Part'],
+        'a kind whose item does not declare group stays one row per part',
+      )
+    })
   })
 })
 

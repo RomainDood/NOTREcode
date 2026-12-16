@@ -127,9 +127,17 @@ export const TimelineItem = Schema.Union([
   }),
   /**
    * A message's `Extension` part a plugin draws (`timeline.part:<kind>`, a subagent's report): it stands for the
-   * message, whose text is left out. `data` is the part's own JSON.
+   * message, whose text is left out. `data` is the part's own JSON. A kind whose slot item declares `group` merges
+   * consecutive parts into one row, each part in `parts`; `at` is then the last part's time.
    */
-  Schema.TaggedStruct('Part', { key: Schema.String, kind: Schema.String, messageId: Schema.String, data: Schema.Json, at: Schema.Number }),
+  Schema.TaggedStruct('Part', {
+    key: Schema.String,
+    kind: Schema.String,
+    messageId: Schema.String,
+    data: Schema.Json,
+    at: Schema.Number,
+    parts: Schema.optionalKey(Schema.Array(Schema.Struct({ messageId: Schema.String, at: Schema.Number, data: Schema.Json }))),
+  }),
   /** `receipt`: the line under a thread's first answer naming the machine, account and model that handled it. */
   Schema.TaggedStruct('Notice', { key: Schema.String, text: Schema.String, receipt: Schema.optionalKey(Schema.Boolean) }),
   /**
@@ -231,6 +239,8 @@ export interface TimelineInput {
   readonly seenThrough?: number
   /** `Extension` part kinds a plugin draws (`timeline.part:<kind>`): such a part stands for its message's text. */
   readonly partViews?: (kind: string) => boolean
+  /** `Extension` part kinds whose slot item groups consecutive parts into one row (`SlotItem.group`). */
+  readonly partGroups?: (kind: string) => boolean
   /**
    * This page's last fresh send, posted after the message of seq `after`: until the server's copy arrives it is drawn
    * as the last message, marked as sending, with no "Working" line (creating a thread with its own workspace takes
@@ -524,13 +534,16 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   items.forEach((item, index) => {
     if (item._tag === 'TurnEnd') lastEnd.set(item.runId, index)
   })
-  const shown = items
-    .filter((item, index) => item._tag !== 'TurnEnd' || (item.runId !== running && lastEnd.get(item.runId) === index))
-    .flatMap(item => {
-      // A stopped turn did not answer: it reads Stopped, never "Answered on …".
-      const first = item._tag === 'TurnEnd' && !stoppedRuns.has(item.runId) ? receipts.get(item.runId) : undefined
-      return first === undefined ? [item] : [first, item]
-    })
+  const shown = groupParts(
+    items
+      .filter((item, index) => item._tag !== 'TurnEnd' || (item.runId !== running && lastEnd.get(item.runId) === index))
+      .flatMap(item => {
+        // A stopped turn did not answer: it reads Stopped, never "Answered on …".
+        const first = item._tag === 'TurnEnd' && !stoppedRuns.has(item.runId) ? receipts.get(item.runId) : undefined
+        return first === undefined ? [item] : [first, item]
+      }),
+    input.partGroups,
+  )
   if (input.live.runId !== '' && !livePosted(input.messages, input.live)) {
     if (input.live.text !== '')
       shown.push({
@@ -605,6 +618,26 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
 
 /** Rows that carry nothing new to read: the live clock, a turn's end, a day divider. */
 const quietTags: ReadonlySet<Item['_tag']> = new Set(['Working', 'TurnEnd', 'Divider', 'Since'])
+
+/**
+ * Runs of consecutive `Part` rows of a kind whose slot item groups them (`partGroups`) become one row: the first part,
+ * every part in `parts` and the last part's time. A part of another kind, or a row between them, ends the run.
+ */
+const groupParts = (items: ReadonlyArray<Item>, groups: ((kind: string) => boolean) | undefined): Array<Item> => {
+  if (groups === undefined) return [...items]
+  const out: Array<Item> = []
+  for (const item of items) {
+    const last = out.at(-1)
+    if (item._tag === 'Part' && groups(item.kind) && last?._tag === 'Part' && last.kind === item.kind) {
+      const parts = [
+        ...(last.parts ?? [{ messageId: last.messageId, at: last.at, data: last.data }]),
+        { messageId: item.messageId, at: item.at, data: item.data },
+      ]
+      out[out.length - 1] = { ...last, at: item.at, parts }
+    } else out.push(item)
+  }
+  return out
+}
 
 type ThoughtItem = Extract<Item, { readonly _tag: 'Thought' }>
 

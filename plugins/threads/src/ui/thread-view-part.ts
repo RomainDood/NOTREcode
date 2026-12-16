@@ -1654,6 +1654,7 @@ const liveItemsOf = (model: ThreadViewModel) => {
     expanded: model.expanded,
     pinned: tool => pageRegistry.of().hasItems(`timeline.card:${tool}`),
     partViews: kind => pageRegistry.of().hasItems(`timeline.part:${kind}`),
+    partGroups: kind => pageRegistry.of().groups(`timeline.part:${kind}`),
     foldsOpen: model.foldsOpen,
     seenThrough: seenThrough(model),
   }

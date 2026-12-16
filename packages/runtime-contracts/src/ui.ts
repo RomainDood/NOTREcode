@@ -917,6 +917,12 @@ export const UiContribution = Schema.Union([
      */
     placement: Schema.optionalKey(Schema.Literals(['bar', 'menu'])),
     /**
+     * Draws once for a run of consecutive same-kind `timeline.part:<kind>` parts instead of once per part: its
+     * `parts` param carries each part's `{ messageId, at, data }` (data as its JSON text), the first part's `data` and
+     * `at` staying as before. A kind that groups merges reports that arrived one message at a time into one row.
+     */
+    group: Schema.optionalKey(Schema.Boolean),
+    /**
      * Offered, not drawn, until a person adds it (the status bar's items menu writes `web.regions` › `shown`): for an item
      * that spends machine time while it draws, such as a host reading polled every few seconds. Default false.
      */

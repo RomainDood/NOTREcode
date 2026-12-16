@@ -23,6 +23,7 @@ pagePathOpeners.provide(() => pathOpeners)
 pageCodeBlockActions.provide(() => codeBlockActions)
 pluginPageRegistry.provide({
   hasItems: () => false,
+  groups: () => false,
   toolView: tool => toolViews.find(view => view.tool === tool),
   version: () => version,
   subscribe: listener => {

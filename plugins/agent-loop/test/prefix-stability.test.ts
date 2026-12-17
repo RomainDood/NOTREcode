@@ -30,6 +30,10 @@ const hasToolResult = (messages: ReadonlyArray<Message>) => messages.some(messag
 const isSummarizer = (request: ModelRequest) =>
   request.messages.some(message => message.role === 'user' && message.content.includes('Summarize this conversation'))
 
+/** The runtime reminders a request carries, in the entity-escaped form the loop stores them. */
+const remindersOf = (request: ModelRequest) =>
+  request.messages.flatMap(message => (message.role === 'user' && message.content.startsWith('<system-reminder>') ? [message.content] : []))
+
 describe('prompt prefix byte stability', () => {
   live(
     'two consecutive turns keep tools, system and older messages byte-identical',
@@ -230,5 +234,126 @@ describe('prompt prefix byte stability', () => {
       }),
     // Boots the local runtime profile on a temp home (SQLite, every built-in) and runs two turns on a linked child thread.
     20_000,
+  )
+
+  live(
+    'an AGENTS.md edit mid-thread keeps the system prompt and delivers the new instructions as a reminder',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('AGENTS.md', 'Rule one: answer briefly.\n')
+        const requests: Array<ModelRequest> = []
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model, agents: [{ id: 'default', tools: [] }] },
+            turns: [
+              request => {
+                requests.push(request)
+                return { text: ['first answer'] }
+              },
+              request => {
+                requests.push(request)
+                return { text: ['second answer'] }
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'instructions drift' })
+            yield* say(thread.id, 'first')
+            assert.strictEqual((yield* run(thread.id)).state, 'completed')
+            yield* dirs.write('AGENTS.md', 'Rule two: answer in French.\n')
+            yield* say(thread.id, 'second')
+            assert.strictEqual((yield* run(thread.id)).state, 'completed')
+
+            assert.lengthOf(requests, 2)
+            const [first, second] = requests
+            assert.isDefined(first)
+            assert.isDefined(second)
+            assert.include(first.system ?? '', 'Rule one: answer briefly.')
+            assert.strictEqual(second.system, first.system, 'the edited instruction file never rewrites the system prompt')
+            assert.deepStrictEqual(remindersOf(first), [])
+            const reminders = remindersOf(second)
+            assert.lengthOf(reminders, 1, 'the new instructions arrive as one appended reminder')
+            assert.include(reminders[0], 'Rule two: answer in French.')
+            assert.strictEqual(
+              prefixBytes(second, first.messages.length),
+              prefixBytes(first, first.messages.length),
+              'the history the first turn sent is byte-identical',
+            )
+          }),
+        )
+      }),
+    20_000,
+  )
+
+  live(
+    'a serve restart keeps the frozen system prompt and the mention snapshot bytes',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('AGENTS.md', 'Rule one.\n')
+        yield* dirs.write('main.ts', 'export const answer = 1\n')
+        const first: Array<ModelRequest> = []
+        const second: Array<ModelRequest> = []
+        const threadId = yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model, agents: [{ id: 'default', tools: [] }] },
+            turns: [
+              request => {
+                first.push(request)
+                return { text: ['first answer'] }
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'restart prefix' })
+            yield* say(thread.id, 'read @file:main.ts')
+            assert.strictEqual((yield* run(thread.id)).state, 'completed')
+
+            return thread.id
+          }),
+        )
+        // The files move while the server is down: the frozen prompt and the first message's mention stay as sent.
+        yield* dirs.write('AGENTS.md', 'Rule two.\n')
+        yield* dirs.write('main.ts', 'export const answer = 2\n')
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model, agents: [{ id: 'default', tools: [] }] },
+            turns: [
+              request => {
+                second.push(request)
+                return { text: ['second answer'] }
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            yield* say(threadId, 'again')
+            assert.strictEqual((yield* run(threadId)).state, 'completed')
+          }),
+        )
+        const [before] = first
+        const [after] = second
+        assert.isDefined(before)
+        assert.isDefined(after)
+        assert.strictEqual(after.system, before.system, 'the restart serves the stored system prompt byte for byte')
+        const person = (request: ModelRequest) => request.messages.find(message => message.role === 'user' && message.content.startsWith('read @file:main.ts'))
+        const beforePerson = person(before)
+        assert.isDefined(beforePerson)
+        assert.include(beforePerson?.role === 'user' ? beforePerson.content : '', 'export const answer = 1')
+        assert.strictEqual(person(after)?.content, beforePerson?.content, 'the persisted mention snapshot keeps the bytes it resolved')
+        const reminders = remindersOf(after)
+        assert.lengthOf(reminders, 1)
+        assert.include(reminders[0], 'Rule two.')
+      }),
+    // Two boots of the local runtime profile on one home (migrations, every built-in) and two turns.
+    30_000,
   )
 })

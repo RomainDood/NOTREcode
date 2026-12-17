@@ -57,6 +57,22 @@ interface SystemParts {
   readonly mode: string | undefined
 }
 
+/** How one instruction file reads in the system prompt. */
+const formatInstruction = (document: { readonly path: string; readonly content: string }) => `Instructions from ${document.path}:\n\n${document.content.trim()}`
+
+/**
+ * What moved since the frozen system prompt was minted: delivered to the model as appended reminders, never by
+ * rewriting the bytes a provider cache serves. Absent when cache freezing is off.
+ */
+interface SystemDrift {
+  /** The live agent prompt, when it differs from the frozen one. */
+  readonly agent: string | undefined
+  /** Live instruction files whose content differs from the frozen copy (new files included). */
+  readonly instructions: ReadonlyArray<{ readonly path: string; readonly content: string }>
+  /** The live memory digest when its text differs from the frozen one; `text` is undefined when nothing is in scope. */
+  readonly memory: { readonly text: string | undefined } | undefined
+}
+
 const separator = '\n\n---\n\n'
 
 /**
@@ -70,21 +86,13 @@ const systemPromptOf = (parts: SystemParts) =>
 export interface Prompt extends AgentContext {
   readonly history: ThreadHistory
   readonly systemParts: SystemParts
+  /** What moved since the frozen system prompt was minted, for the reminders the turn appends. */
+  readonly drift: SystemDrift | undefined
   /** Why the thread exists: the block naming its ancestors, sent after the cached prefix. */
   readonly lineage: string | undefined
   /** How many ancestors `lineage` names: 0 for a root or without the threads plugin. */
   readonly ancestors: number
 }
-
-/** Seq of the agent's latest compaction marker: the frozen prefix is read again after each compaction. */
-const compactionEpoch = (messages: ReadonlyArray<Message>, participantId: string) =>
-  messages.reduce(
-    (latest, message) =>
-      message.author.kind === 'agent' && message.author.id === participantId && Conversation.markerOf(message) !== undefined
-        ? Math.max(latest, message.seq)
-        : latest,
-    0,
-  )
 
 /**
  * The history entries with each person's \`@\` mentions resolved on the message that wrote them (\`mentions.ts\`): the token
@@ -128,20 +136,10 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
   readonly forModel?: boolean
 }) {
   const messages = input.messages ?? (yield* threadMessages(input.threadId).pipe(Effect.provideService(PromptRead, input.forModel === true)))
-  const instructions = yield* instructionsFor(input.threadId, input.model)
+  const liveInstructions = yield* instructionsFor(input.threadId, input.model)
   const readMemory =
     input.readMemory ?? memoryForPrompt({ threadId: input.threadId, project: input.project, role: input.role, maxBytes: input.memory.maxBytes })
-  const memory = !input.memory.enabled
-    ? undefined
-    : input.frozen === undefined
-      ? yield* readMemory
-      : yield* input.frozen.memory({
-          threadId: input.threadId,
-          agentId: input.agent.id,
-          role: input.role,
-          epoch: compactionEpoch(messages, input.agent.participantId),
-          read: readMemory,
-        })
+  const liveMemory = !input.memory.enabled ? undefined : yield* readMemory
   const mode = input.mode ?? 'build'
   const dropped = new Set(input.dropTools ?? [])
   const { toolset } = yield* DeferredTools.resolve(
@@ -152,13 +150,28 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
   )
   const history = Conversation.of(messages, input.agent.participantId)
   const lineage = yield* PromptPrefix.lineage(input.threadId)
+  const live = { agent: input.agent.systemPrompt, instructions: liveInstructions, memory: liveMemory }
+  const frozen =
+    input.frozen === undefined
+      ? undefined
+      : yield* input.frozen.system({ threadId: input.threadId, agentId: input.agent.id, role: input.role, mode, current: live })
+  const frozenMemory = frozen?.memory ?? undefined
+  const promptMemory = frozen === undefined ? liveMemory : frozenMemory
   const systemParts: SystemParts = {
-    agent: input.agent.systemPrompt,
-    instructions: instructions.map(document => `Instructions from ${document.path}:\n\n${document.content.trim()}`),
-    memory: memory?.text,
-    mode: PromptPrefix.modeBlock(mode),
+    agent: frozen?.agent ?? live.agent,
+    instructions: (frozen?.instructions ?? liveInstructions).map(formatInstruction),
+    memory: promptMemory?.text,
+    mode: PromptPrefix.modeBlock(frozen?.mode ?? mode),
   }
   const system = systemPromptOf(systemParts)
+  const drift: SystemDrift | undefined =
+    frozen === undefined
+      ? undefined
+      : {
+          agent: live.agent === frozen.agent ? undefined : live.agent,
+          instructions: liveInstructions.filter(document => frozen.instructions.find(each => each.path === document.path)?.content !== document.content),
+          memory: (live.memory?.text ?? undefined) === frozenMemory?.text ? undefined : { text: live.memory?.text },
+        }
   const entries = yield* withMentions({ entries: history.entries, threadId: input.threadId })
   const modelMessages = Conversation.toModelMessages({ ...history, entries }, { known: name => toolset.operationOf.has(name) })
 
@@ -182,11 +195,12 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
     tools: toolset.specs,
     estimatedTokens: Conversation.estimateTokens({ system, messages: promptMessages, tools: toolset.specs }),
     through: history.through,
-    instructions: instructions.map(document => document.path),
-    memory: memory === undefined ? null : { notes: memory.notes, bytes: memory.bytes, truncated: memory.truncated },
+    instructions: (frozen?.instructions ?? liveInstructions).map(document => document.path),
+    memory: promptMemory === undefined ? null : { notes: promptMemory.notes, bytes: promptMemory.bytes, truncated: promptMemory.truncated },
     mode,
     history,
     systemParts,
+    drift,
     lineage: lineageMessage,
     ancestors: lineage.length,
   }

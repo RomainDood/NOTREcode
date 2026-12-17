@@ -26,6 +26,7 @@ import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposu
 import { toolsSearch } from '@notrecode/mcp/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { assemblePrompt, threadMessages } from './context.ts'
+import type { ContextInjection } from './context-injection-contracts.ts'
 import { StoredContextInjection } from './context-injection.ts'
 import { contextInjectionRecipient } from './context-injection-delta.ts'
 import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact, ThreadModelRoute } from './contracts.ts'
@@ -515,9 +516,25 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             message: `The system prompt and tool specs alone take about ${fixedTokens} tokens, more than the ${windowTokens}-token context window of ${input.model}.`,
             hint: stalled,
           })
-        const currentMemory = cache.enabled && deps.settings.memory.enabled ? (yield* readMemory)?.text : undefined
-        const frozenMemory = assembled.prompt.systemParts.memory
-        const updatedMemory = cache.enabled && deps.settings.memory.enabled && frozenMemory !== currentMemory
+        const drift = assembled.prompt.drift
+        // A change to the frozen system prompt's live pieces (an instruction file edited, memory saved or cleared, the
+        // agent's brief changed) rides as an appended reminder: the cached prefix keeps its bytes.
+        const injections: Array<ContextInjection> = []
+        if (drift?.agent !== undefined) injections.push({ kind: 'instructions', key: 'agent', text: drift.agent, source: 'agent-loop/instructions' })
+        for (const document of drift?.instructions ?? [])
+          injections.push({
+            kind: 'instructions',
+            key: document.path,
+            text: `Instructions from ${document.path}:\n\n${document.content.trim()}`,
+            source: 'agent-loop/instructions',
+          })
+        if (drift?.memory !== undefined)
+          injections.push({
+            kind: 'memory',
+            key: 'digest',
+            text: drift.memory.text ?? 'No notes are currently in scope. Disregard the earlier memory digest.',
+            source: 'agent-loop/memory',
+          })
         const injected = yield* StoredContextInjection.post({
           threadId: input.threadId,
           agent: agent.id,
@@ -526,14 +543,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           as,
           after: assembled.prompt.history.summary?.throughSeq ?? 0,
           messages: assembled.messages,
-          memory: updatedMemory
-            ? {
-                kind: 'memory',
-                key: 'digest',
-                text: currentMemory ?? 'No notes are currently in scope. Disregard the earlier memory digest.',
-                source: 'agent-loop/memory',
-              }
-            : undefined,
+          injections,
         })
         if (injected) assembled = yield* assemblePrompt(options)
         const toolset = assembled.toolset

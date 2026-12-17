@@ -101,7 +101,7 @@ export const contextReport = Effect.fn('context report')(function* (input: {
   )
   const summarizeTokens = tokensOf(JSON.stringify(Conversation.toModelMessages({ entries: head, summary: undefined, pruned: history.pruned })))
 
-  const { history: _history, systemParts: _parts, lineage: _lineage, ...context } = prompt
+  const { history: _history, systemParts: _parts, lineage: _lineage, drift: _drift, ...context } = prompt
   const report: ContextReport = {
     ...context,
     breakdown,

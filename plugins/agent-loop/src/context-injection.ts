@@ -41,15 +41,12 @@ const postContextInjection = Effect.fn('post context injection')(function* (inpu
   readonly as: Invocation
   readonly after: number
   readonly messages: ReadonlyArray<Message>
-  readonly memory: ContextInjection | undefined
+  readonly injections: ReadonlyArray<ContextInjection>
 }) {
   const kernel = yield* Kernel
   const current = yield* kernel
     .invoke(agentContextInject, { threadId: input.threadId, agent: input.agent, step: input.step })
-    .pipe(
-      withInvocation(input.as),
-      Effect.provideService(SnapshotRequest, { threadId: input.threadId, agent: input.agent, seed: input.memory === undefined ? [] : [input.memory] }),
-    )
+    .pipe(withInvocation(input.as), Effect.provideService(SnapshotRequest, { threadId: input.threadId, agent: input.agent, seed: input.injections }))
   const recipient = input.as.participant.id
   const previous = new Map<string, ContextInjection>()
   for (const message of input.messages) {

@@ -96,6 +96,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
     setup: Effect.gen(function* () {
       const decoded = yield* Schema.decodeUnknownEffect(AgentLoopSettings)(options)
       const settings = resolveSettings(decoded)
+      yield* PromptPrefix.migrate()
       const bus = yield* EventBus
       const forkScope = yield* Effect.scope
       /** Turns this process started and whose follow-up check has not finished, by thread. */

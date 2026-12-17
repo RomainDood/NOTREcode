@@ -4,7 +4,8 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@notrecode/threads/contracts'
 import { projectsList } from '@notrecode/threads/projects'
 import { type FsFailure, fsRead, workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Effect, Predicate } from 'effect'
+import { Clock, Effect, Option, Predicate } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { agentsList } from './contracts.ts'
 import { type Mention, Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { registered } from './registry.ts'
@@ -150,11 +151,20 @@ const mentionsBlock = Effect.fn('mentions block')(function* (input: { readonly t
 
 /**
  * One mention block per stored message, resolved once and reused on every later step: a file edited while the thread
- * runs must not move the bytes of the message that mentioned it, or the prefix a provider cached busts. Bounded like
- * the frozen memory digests: only the messages being prompted need a snapshot.
+ * runs must not move the bytes of the message that mentioned it, or the prefix a provider cached busts. Persisted in
+ * `prompt_mention_snapshots` so a serve restart resolves the same bytes as before; the in-process map is an LRU read
+ * cache in front of it.
  */
 const snapshotCapacity = 4_096
 const snapshots = new Map<string, string>()
+
+const keptSnapshot = (messageId: string, block: string) => {
+  snapshots.delete(messageId)
+  snapshots.set(messageId, block)
+  if (snapshots.size <= snapshotCapacity) return
+  const oldest = snapshots.keys().next()
+  if (!oldest.done) snapshots.delete(oldest.value)
+}
 
 export const mentionsForMessage = Effect.fn('mentions for message')(function* (input: {
   readonly threadId: string
@@ -163,16 +173,25 @@ export const mentionsForMessage = Effect.fn('mentions for message')(function* (i
 }) {
   const known = snapshots.get(input.messageId)
   if (known !== undefined) {
-    snapshots.delete(input.messageId)
-    snapshots.set(input.messageId, known)
+    keptSnapshot(input.messageId, known)
     return known
   }
-  const block = yield* mentionsBlock({ threadId: input.threadId, text: input.text })
-  snapshots.set(input.messageId, block)
-  if (snapshots.size > snapshotCapacity) {
-    const oldest = snapshots.keys().next()
-    if (!oldest.done) snapshots.delete(oldest.value)
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient))
+  if (sql !== undefined) {
+    const stored = yield* sql<{ readonly block: string }>`SELECT block FROM prompt_mention_snapshots WHERE message_id = ${input.messageId}`.pipe(
+      Effect.orElseSucceed(() => []),
+    )
+    const saved = stored[0]?.block
+    if (saved !== undefined) {
+      keptSnapshot(input.messageId, saved)
+      return saved
+    }
   }
+  const block = yield* mentionsBlock({ threadId: input.threadId, text: input.text })
+  keptSnapshot(input.messageId, block)
+  if (sql !== undefined)
+    yield* sql`INSERT INTO prompt_mention_snapshots (message_id, block, created_at) VALUES (${input.messageId}, ${block}, ${yield* Clock.currentTimeMillis})
+      ON CONFLICT(message_id) DO NOTHING`.pipe(Effect.ignore)
 
   return block
 })

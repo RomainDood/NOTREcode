@@ -1,40 +1,87 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ContentHash } from '@notrecode/kernel/hash'
+import { type Migration, migrate } from '@notrecode/storage'
 import { threadsGet, threadsTree } from '@notrecode/threads/contracts'
-import { Effect, Option } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { AgentLoopFailure, type AgentMode } from './contracts.ts'
 import type { MemoryPrompt } from './memory.ts'
 
+/** One instruction file as the frozen system prompt carries it. */
+const FrozenInstruction = Schema.Struct({ path: Schema.String, content: Schema.String })
+
 /**
- * The frozen part of a thread's prompt: what the system prompt carries that is not the agent's own text or the
- * instruction files. The memory digest is read once per thread and compaction epoch and reused on every later step,
- * so a note saved mid-thread no longer moves the bytes a provider cache keys on. A compaction rewrites the history
- * anyway (the cache misses once), so that is when the digest is read again. In process, per plugin generation: a
- * restart reads it once more.
+ * The frozen system prompt's pieces, byte for byte what the provider cache keys on: the agent's own prompt, the
+ * instruction files, the memory digest and the mode block. Stored per thread (agent, role and mode) so a serve
+ * restart, a plugin hot reload or an edit to AGENTS.md never rewrites the bytes at the top of the prompt.
  */
-export interface FrozenPrefixes {
-  readonly memory: <E, R>(input: {
-    readonly threadId: string
-    readonly agentId: string
-    /** The turn's own-memory role, part of the key so a preset switch reads the block again. */
-    readonly role?: string | undefined
-    /** The seq of the thread's latest compaction marker, 0 without one. */
-    readonly epoch: number
-    readonly read: Effect.Effect<MemoryPrompt | undefined, E, R>
-  }) => Effect.Effect<MemoryPrompt | undefined, E, R>
+const FrozenSystem = Schema.Struct({
+  agent: Schema.String,
+  instructions: Schema.Array(FrozenInstruction),
+  memory: Schema.NullOr(Schema.Struct({ text: Schema.String, notes: Schema.Int, bytes: Schema.Int, truncated: Schema.Boolean })),
+  mode: Schema.Literals(['build', 'plan']),
+})
+type FrozenSystem = typeof FrozenSystem.Type
+
+/** The live pieces read at each step: what the frozen prompt was built from, and what drift is measured against. */
+interface CurrentSystem {
+  readonly agent: string
+  readonly instructions: ReadonlyArray<{ readonly path: string; readonly content: string }>
+  readonly memory: MemoryPrompt | undefined
 }
 
 /**
- * The threads whose memory digest is held: a server that served thousands of threads would otherwise keep one digest
- * for each of them, while only the threads being prompted need one.
+ * The thread's frozen prompt prefixes. `system` returns the thread's frozen system prompt, minting and persisting it
+ * from the live pieces the first time the key is seen; a later call (another step, another serve process) returns the
+ * stored bytes untouched. A change to the live pieces is delivered as an appended reminder instead of a rewrite.
+ */
+export interface FrozenPrefixes {
+  readonly system: (input: {
+    readonly threadId: string
+    readonly agentId: string
+    /** The turn's own-memory role, part of the key so a preset switch has its own frozen prompt. */
+    readonly role?: string | undefined
+    readonly mode: AgentMode
+    readonly current: CurrentSystem
+  }) => Effect.Effect<FrozenSystem>
+}
+
+/** The tables agent-loop keeps for the frozen prompt and its mention snapshots, in the shared SQLite database. */
+const promptMigrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-prompt-prefixes',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE IF NOT EXISTS prompt_prefixes (key TEXT PRIMARY KEY, system TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
+          sql`CREATE TABLE IF NOT EXISTS prompt_mention_snapshots (message_id TEXT PRIMARY KEY, block TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+        ]),
+      ),
+    ),
+  },
+]
+
+/** Applies the prompt prefix tables' migrations when the profile has a SQL client; a profile without one keeps them in memory. */
+const migratePromptPrefixes = Effect.fn('prompt prefix migrate')(function* () {
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient)
+  if (Option.isNone(sql)) return
+  yield* migrate({ plugin: 'agent-loop-prompt', migrations: promptMigrations }).pipe(Effect.provideService(SqlClient.SqlClient, sql.value))
+})
+
+const decodeFrozen = Schema.decodeUnknownOption(Schema.fromJsonString(FrozenSystem))
+const encodeFrozen = Schema.encodeSync(Schema.fromJsonString(FrozenSystem))
+
+/**
+ * How many thread keys are held in memory: a server that served thousands of threads would otherwise keep one frozen
+ * prompt for each of them, while the persisted row is the durable copy.
  */
 const frozenCapacity = 1_024
 
 const makeFrozenPrefixes = (options: { readonly capacity?: number } = {}): FrozenPrefixes => {
   const capacity = Math.max(1, options.capacity ?? frozenCapacity)
-  const frozen = new Map<string, { readonly epoch: number; readonly memory: MemoryPrompt | undefined }>()
+  const frozen = new Map<string, FrozenSystem>()
   /** Inserts `key` last, so the first key is the thread prompted longest ago: that one falls out first. */
-  const touch = (key: string, kept: { readonly epoch: number; readonly memory: MemoryPrompt | undefined }) => {
+  const touch = (key: string, kept: FrozenSystem) => {
     frozen.delete(key)
     frozen.set(key, kept)
     if (frozen.size <= capacity) return
@@ -42,17 +89,37 @@ const makeFrozenPrefixes = (options: { readonly capacity?: number } = {}): Froze
     if (!oldest.done) frozen.delete(oldest.value)
   }
   return {
-    memory: input =>
-      Effect.suspend(() => {
-        // The role is part of the key: the same thread under a shared and an own preset keeps one block each.
-        const key = `${input.threadId}/${input.agentId}/${input.role ?? ''}`
-        const kept = frozen.get(key)
-        if (kept !== undefined && kept.epoch === input.epoch) {
-          touch(key, kept)
-          return Effect.succeed(kept.memory)
+    system: Effect.fn('prompt prefix system')(function* (input) {
+      // The mode is part of the key: switching mode changes the offered tools too, so the cache misses once either
+      // way, and each mode keeps its own frozen block.
+      const key = `${input.threadId}/${input.agentId}/${input.role ?? ''}/${input.mode}`
+      const kept = frozen.get(key)
+      if (kept !== undefined) {
+        touch(key, kept)
+        return kept
+      }
+      const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient))
+      if (sql !== undefined) {
+        const stored = yield* sql<{ readonly system: string }>`SELECT system FROM prompt_prefixes WHERE key = ${key}`.pipe(Effect.orElseSucceed(() => []))
+        const decoded = stored[0] === undefined ? Option.none() : decodeFrozen(stored[0].system)
+        if (Option.isSome(decoded)) {
+          touch(key, decoded.value)
+          return decoded.value
         }
-        return Effect.tap(input.read, memory => Effect.sync(() => touch(key, { epoch: input.epoch, memory })))
-      }),
+      }
+      const fresh: FrozenSystem = {
+        agent: input.current.agent,
+        instructions: input.current.instructions.map(document => ({ path: document.path, content: document.content })),
+        memory: input.current.memory ?? null,
+        mode: input.mode,
+      }
+      touch(key, fresh)
+      if (sql !== undefined)
+        yield* sql`INSERT INTO prompt_prefixes (key, system, updated_at) VALUES (${key}, ${encodeFrozen(fresh)}, ${yield* Clock.currentTimeMillis})
+          ON CONFLICT(key) DO UPDATE SET system = excluded.system, updated_at = excluded.updated_at`.pipe(Effect.ignore)
+
+      return fresh
+    }),
   }
 }
 
@@ -121,9 +188,10 @@ const threadsBlock = (ancestors: ReadonlyArray<{ readonly threadId: string; read
         '</thread-lineage>',
       ].join('\n')
 
-/** The frozen prompt prefix: the per-thread memory cache, the mode block and the hash `agent.context` reports. */
+/** The frozen prompt prefix: the per-thread frozen system prompt, its persisted table, the mode block and the hash. */
 export class PromptPrefix {
   static readonly frozen = makeFrozenPrefixes
+  static readonly migrate = migratePromptPrefixes
   static readonly modeBlock = modeBlock
   /** The thread's ancestors, nearest first: empty for a root, or a profile without the threads plugin. */
   static readonly lineage = ancestorsOf

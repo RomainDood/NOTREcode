@@ -192,9 +192,9 @@ const inputOf = (tool: PaletteTool, form: ToolForm): { readonly input: Schema.Js
 const callById = (client: TransportClient, operation: string, input: Schema.Json) =>
   client.invokeById(operation, input).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)))
 
-/** The exposed operations, all of them or the ones named. */
+/** The exposed operations this palette reaches, all of them or the ones named. */
 const list = (client: TransportClient, operations?: ReadonlyArray<string>) =>
-  client.invoke(toolsList, operations === undefined ? {} : { operations }).pipe(Effect.map(result => result.tools))
+  client.invoke(toolsList, operations === undefined ? { channel: 'palette' } : { operations, channel: 'palette' }).pipe(Effect.map(result => result.tools))
 
 /** Calls the tool and renders its output with the exposure's `render`, falling back to pretty JSON. */
 const run = Effect.fn('web run')(function* (options: { readonly client: TransportClient; readonly tool: PaletteTool; readonly input: Schema.Json }) {

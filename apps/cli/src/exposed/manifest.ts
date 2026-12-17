@@ -195,7 +195,7 @@ const write = (kernel: KernelShape) =>
     const where = yield* locate
     const key = yield* signature(where)
     const generation = yield* kernel.generation
-    const catalog = yield* kernel.invoke(toolsList, {})
+    const catalog = yield* kernel.invoke(toolsList, { channel: 'cli' })
     const operations = yield* kernel.operations
     const explained = new Map<string, PlanExplanation>()
     const unplanned = new Set<string>()

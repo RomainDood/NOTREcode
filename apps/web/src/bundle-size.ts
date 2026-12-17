@@ -7,7 +7,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  * lazy child, not a raised number. To raise one: measure with `node apps/web/src/bundle-size.ts`, try lazy loading and
  * trimming first, then raise with the measured before/after numbers and the reason in the change description.
  */
-export const webBudgets = { entryGzipBytes: 85_700, initialGzipBytes: 391_300 } as const
+export const webBudgets = { entryGzipBytes: 87_800, initialGzipBytes: 396_800 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

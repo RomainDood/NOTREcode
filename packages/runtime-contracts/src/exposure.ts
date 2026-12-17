@@ -29,6 +29,26 @@ export const ToolAudience = Schema.Literals(['people', 'agents'])
  */
 const HarnessDefault = Schema.optionalKey(Schema.Boolean)
 
+/**
+ * The channels a `Tool` entry reaches from its one declaration: a generated `notre` command (`cli`), an MCP/agent tool
+ * listed by `tools.list` (`mcp`), a web and TUI palette action (`palette`), and `tools.call` plus the server's `@tools`
+ * group (`tools`). A tool reaches every channel by default; a channel it is deliberately kept off names its reason in
+ * `omit`, so the guard test fails on a missing channel without a declared reason.
+ */
+export const ToolChannel = Schema.Literals(['cli', 'mcp', 'palette', 'tools'])
+export type ToolChannel = typeof ToolChannel.Type
+
+/** One channel a tool is deliberately kept off, with the reason a reader can act on. */
+const ToolChannelOmission = Schema.Struct({
+  channel: ToolChannel,
+  reason: Schema.NonEmptyString,
+})
+type ToolChannelOmission = typeof ToolChannelOmission.Type
+
+/** The reason a tool is not offered on `channel`, when its exposure omits it. */
+export const channelOmission = (options: { readonly omit?: ReadonlyArray<ToolChannelOmission> | undefined; readonly channel: ToolChannel }) =>
+  options.omit?.find(entry => entry.channel === options.channel)?.reason
+
 /** An operation a plugin offers as a tool to other plugins, agents and MCP callers. */
 export const ToolExposure = Schema.TaggedStruct('Tool', {
   operation: Schema.NonEmptyString,
@@ -46,6 +66,8 @@ export const ToolExposure = Schema.TaggedStruct('Tool', {
   complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
   /** `agents` keeps plumbing out of the palette's everyday list; omitted is `people`. */
   audience: Schema.optionalKey(ToolAudience),
+  /** Channels deliberately left out, each with the reason; omitted reaches every channel. */
+  omit: Schema.optionalKey(Schema.Array(ToolChannelOmission)),
 })
 export type ToolExposure = typeof ToolExposure.Type
 
@@ -112,6 +134,8 @@ export const ToolDescriptor = Schema.Struct({
   cli: Schema.optionalKey(CliNaming),
   complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
   audience: Schema.optionalKey(ToolAudience),
+  /** Channels this tool is deliberately left off, each with its reason. */
+  omit: Schema.optionalKey(Schema.Array(ToolChannelOmission)),
 })
 export type ToolDescriptor = typeof ToolDescriptor.Type
 
@@ -141,6 +165,11 @@ export const ToolsListInput = Schema.Struct({
   }),
   /** The `nextCursor` of the previous page; omitted: the first page. */
   cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `nextCursor` of the previous page; omit for the first page.' }),
+  /** Only the tools this channel reaches: a tool whose `omit` names it is left out. Omitted: every exposed tool. */
+  channel: Schema.optionalKey(ToolChannel).annotate({
+    description:
+      'Only the tools this channel reaches (`cli`, `mcp`, `palette`, `tools`): a tool whose exposure omits it is left out. Omitted: every exposed tool.',
+  }),
 })
 export type ToolsListInput = typeof ToolsListInput.Type
 

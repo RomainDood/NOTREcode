@@ -2,7 +2,7 @@ import { WireError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { listTools } from './catalog.ts'
-import type { ToolDescriptor, ToolsListInput } from '@notrecode/runtime-contracts/exposure'
+import { channelOmission, type ToolDescriptor, type ToolsListInput } from '@notrecode/runtime-contracts/exposure'
 import {
   type SurfaceChannel,
   ToolCallFailed,
@@ -133,9 +133,11 @@ const selectSurface = (options: {
 
 /** `tools.surface`: the exposed list cut to what the channel lists now. */
 const surfaceOf = Effect.fn('surface of')(function* (input: ToolsSurfaceInput, configured: Partial<Record<SurfaceChannel, ToolSurface>>) {
-  const filters: { -readonly [Key in 'include' | 'exclude']?: ToolsListInput[Key] } = {}
-  if (input.include !== undefined) filters.include = input.include
-  if (input.exclude !== undefined) filters.exclude = input.exclude
+  const filters = {
+    channel: input.channel === 'mcp' ? ('mcp' as const) : ('palette' as const),
+    ...(input.include === undefined ? {} : { include: input.include }),
+    ...(input.exclude === undefined ? {} : { exclude: input.exclude }),
+  } satisfies ToolsListInput
   const { tools } = yield* listTools(filters)
 
   return selectSurface({ channel: input.channel, tools, surface: input.surface ?? configured[input.channel], client: input.client, view: input.view })
@@ -169,6 +171,9 @@ const encodeWireError = Schema.encodeSync(Schema.toCodecJson(WireError))
 const callTool = Effect.fn('call tool')(function* (input: { readonly operation: string; readonly input?: typeof Schema.Json.Type }) {
   const { tools } = yield* listTools({ operations: [input.operation] })
   if (tools.length === 0) return yield* new ToolNotExposed({ operation: input.operation, message: `${input.operation} is not an exposed tool` })
+  const omitted = channelOmission({ omit: tools[0]?.omit, channel: 'tools' })
+  if (omitted !== undefined)
+    return yield* new ToolNotExposed({ operation: input.operation, message: `${input.operation} is not offered through tools.call: ${omitted}` })
   const kernel = yield* Kernel
   const output = yield* kernel
     .invokeEncoded(input.operation, input.input ?? {})

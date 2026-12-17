@@ -50,7 +50,14 @@ export const ExternalReasoningEffort = Schema.Literals(['low', 'medium', 'high']
 export type ExternalReasoningEffort = typeof ExternalReasoningEffort.Type
 
 /** A running spend: what a CLI reported so far, in the units a usage row records. */
-export const ExternalSpent = Schema.Struct({ inputTokens: Count, outputTokens: Count, cachedTokens: Count, costMicros: Count })
+export const ExternalSpent = Schema.Struct({
+  inputTokens: Count,
+  outputTokens: Count,
+  cachedTokens: Count,
+  /** Absent on markers written before cache writes were reported: they read as 0. */
+  cacheWriteTokens: Schema.optionalKey(Count),
+  costMicros: Count,
+})
 export type ExternalSpent = typeof ExternalSpent.Type
 
 /** The turn run's input. The body re-reads the thread between `after` and `through`, so no prompt text is journaled. */

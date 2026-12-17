@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { agentRun, agentSteer } from '@notrecode/agent-loop'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { contribute } from '@notrecode/kernel/contribution'
@@ -114,6 +115,35 @@ describe('warm Claude Code sessions', () => {
         }),
       )
       assert.lengthOf(yield* spawnsOf(spawns), 1, 'one claude answered both turns')
+    }),
+  )
+
+  live('a warm CLI reporting its cumulative process ledger records each turn’s own spend, with cache writes, never the total again', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_LEDGER: '1' })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'ledger' })
+          assert.strictEqual((yield* turn(thread.id, 'first message')).state, 'completed')
+          assert.strictEqual((yield* turn(thread.id, 'second message')).state, 'completed')
+          // Two turns of 10 uncached + 90 cache read + 4 cache write: the second result carries 208 cumulative, not 208 new.
+          const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
+          assert.deepInclude(
+            usage.groups.find(entry => entry.key === thread.id),
+            {
+              calls: 2,
+              inputTokens: 208,
+              cachedTokens: 180,
+              cacheWriteTokens: 8,
+              outputTokens: 10,
+            },
+          )
+        }),
+      )
     }),
   )
 

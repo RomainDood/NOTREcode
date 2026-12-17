@@ -554,7 +554,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * The running totals the CLI last reported (`Usage.ledger`): its process's, from zero each process, and its session's,
      * from what the thread kept for the session this attempt resumes.
      */
-    const noSpend: ExternalSpent = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costMicros: 0 }
+    const noSpend: ExternalSpent = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, costMicros: 0 }
     const processSpent = yield* Ref.make(noSpend)
     const sessionSpent = yield* Ref.make(noSpend)
     const toolCalls = yield* Ref.make(0)
@@ -838,23 +838,38 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             continue
           }
           if (event._tag === 'Usage') {
+            const totals: ExternalSpent = {
+              inputTokens: event.inputTokens,
+              outputTokens: event.outputTokens,
+              cachedTokens: event.cachedTokens,
+              cacheWriteTokens: event.cacheWriteTokens ?? 0,
+              costMicros: event.costMicros,
+            }
+            const current = yield* Ref.get(sessionId)
+            // A warm CLI process keeps its cumulative ledger across turns, so its baseline rides with the session's, as
+            // a session ledger's does: without it every resumed turn records the whole process total again.
+            const warmProcess = event.ledger === 'process' && deps.warmSessions !== null && current !== null
             // A running total counts only what it grew by since the previous one of the same process or session.
-            const ledger = event.ledger === 'process' ? processSpent : event.ledger === 'session' ? sessionSpent : undefined
+            const ledger = event.ledger === 'session' || warmProcess ? sessionSpent : event.ledger === 'process' ? processSpent : undefined
             const spent =
               ledger !== undefined
-                ? yield* Ref.modify(ledger, before => [
-                    {
-                      inputTokens: Math.max(0, event.inputTokens - before.inputTokens),
-                      outputTokens: Math.max(0, event.outputTokens - before.outputTokens),
-                      cachedTokens: Math.max(0, event.cachedTokens - before.cachedTokens),
-                      costMicros: Math.max(0, event.costMicros - before.costMicros),
-                    },
-                    { inputTokens: event.inputTokens, outputTokens: event.outputTokens, cachedTokens: event.cachedTokens, costMicros: event.costMicros },
-                  ])
-                : event
-            const current = yield* Ref.get(sessionId)
+                ? yield* Ref.modify(ledger, before => {
+                    // A warm process restarted with the same session starts from zero: its total fell below the baseline.
+                    const base = warmProcess && totals.inputTokens < before.inputTokens ? noSpend : before
+                    return [
+                      {
+                        inputTokens: Math.max(0, totals.inputTokens - base.inputTokens),
+                        outputTokens: Math.max(0, totals.outputTokens - base.outputTokens),
+                        cachedTokens: Math.max(0, totals.cachedTokens - base.cachedTokens),
+                        cacheWriteTokens: Math.max(0, (totals.cacheWriteTokens ?? 0) - (base.cacheWriteTokens ?? 0)),
+                        costMicros: Math.max(0, totals.costMicros - base.costMicros),
+                      },
+                      totals,
+                    ]
+                  })
+                : totals
             // The session's new total rides beside its marker, so the next turn resuming it records only its own spend.
-            if (event.ledger === 'session' && current !== null)
+            if ((event.ledger === 'session' || warmProcess) && current !== null)
               yield* effect(
                 postKeyed([
                   {
@@ -863,12 +878,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                     data: {
                       agent: input.agent,
                       sessionId: current,
-                      spent: {
-                        inputTokens: event.inputTokens,
-                        outputTokens: event.outputTokens,
-                        cachedTokens: event.cachedTokens,
-                        costMicros: event.costMicros,
-                      },
+                      spent: totals,
                     },
                   },
                 ]),
@@ -884,10 +894,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 inputTokens: spent.inputTokens,
                 outputTokens: spent.outputTokens,
                 cachedTokens: spent.cachedTokens,
-                // A CLI runtime reports reads only; a write is its own cache's business.
-                cacheWriteTokens: 0,
+                cacheWriteTokens: spent.cacheWriteTokens ?? 0,
                 costMicros: spent.costMicros,
                 measured: true,
+                purpose: 'agent',
               })
               .pipe(
                 withInvocation(as),

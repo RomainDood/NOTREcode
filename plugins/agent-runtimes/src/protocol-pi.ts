@@ -106,6 +106,7 @@ const assistantEvents = (message: typeof PiAssistant.Type): ReadonlyArray<Extern
       inputTokens: whole(usage.input) + whole(usage.cacheRead) + whole(usage.cacheWrite),
       outputTokens: whole(usage.output),
       cachedTokens: whole(usage.cacheRead),
+      ...(whole(usage.cacheWrite) === 0 ? {} : { cacheWriteTokens: whole(usage.cacheWrite) }),
       costMicros: costMicros(usage.cost?.total),
     })
   }

@@ -115,6 +115,7 @@ const opencodeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent
       inputTokens: Math.trunc(part.tokens.input),
       outputTokens: Math.trunc(part.tokens.output),
       cachedTokens: Math.trunc(part.tokens.cache.read ?? 0),
+      ...(part.tokens.cache.write === undefined || part.tokens.cache.write === 0 ? {} : { cacheWriteTokens: Math.trunc(part.tokens.cache.write) }),
       costMicros: costMicros(part.cost),
     },
   ])

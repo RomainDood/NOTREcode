@@ -59,6 +59,7 @@ describe('pi --mode json', () => {
         inputTokens: 140,
         outputTokens: 20,
         cachedTokens: 30,
+        cacheWriteTokens: 10,
         costMicros: 1200,
       },
     ])

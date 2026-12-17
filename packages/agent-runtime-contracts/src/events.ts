@@ -8,6 +8,8 @@ const UsageFields = {
   inputTokens: Count,
   outputTokens: Count,
   cachedTokens: Count,
+  /** The part of `inputTokens` the CLI wrote into its prompt cache on this call (`cache_creation_input_tokens` or its ledger). */
+  cacheWriteTokens: Schema.optionalKey(Count),
   costMicros: Count,
 }
 

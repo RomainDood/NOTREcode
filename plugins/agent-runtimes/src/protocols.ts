@@ -369,34 +369,39 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
   // turn it answered, and the deltas of one turn's results add up to the same total as its process ledger.
   if (sinceLast.length > 0) {
     const cached = sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.cacheReadInputTokens ?? 0), 0)
+    const cacheWrite = sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.cacheCreationInputTokens ?? 0), 0)
     const spent = sinceLast.reduce((sum, entry) => sum + (entry.costUSD ?? 0), 0)
     events.push({
       _tag: 'Usage',
       provider: claudeCodeProtocolId,
       model: null,
-      inputTokens: sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.inputTokens) + Math.trunc(entry.cacheCreationInputTokens ?? 0), cached),
+      inputTokens: sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.inputTokens), cached + cacheWrite),
       outputTokens: sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.outputTokens), 0),
       cachedTokens: cached,
+      ...(cacheWrite === 0 ? {} : { cacheWriteTokens: cacheWrite }),
       costMicros: Number.isFinite(spent) ? Math.max(0, Math.round(spent * 1_000_000)) : 0,
     })
   } else if (ledger.length > 0) {
     const cached = ledger.reduce((sum, entry) => sum + Math.trunc(entry.cacheReadInputTokens ?? 0), 0)
+    const cacheWrite = ledger.reduce((sum, entry) => sum + Math.trunc(entry.cacheCreationInputTokens ?? 0), 0)
     events.push({
       _tag: 'Usage',
       provider: claudeCodeProtocolId,
       model: null,
-      inputTokens: ledger.reduce((sum, entry) => sum + Math.trunc(entry.inputTokens) + Math.trunc(entry.cacheCreationInputTokens ?? 0), cached),
+      inputTokens: ledger.reduce((sum, entry) => sum + Math.trunc(entry.inputTokens), cached + cacheWrite),
       outputTokens: ledger.reduce((sum, entry) => sum + Math.trunc(entry.outputTokens), 0),
       cachedTokens: cached,
+      ...(cacheWrite === 0 ? {} : { cacheWriteTokens: cacheWrite }),
       costMicros,
       ledger: 'process',
     })
   } else if (value.usage !== undefined) {
     const cached = Math.trunc(value.usage.cache_read_input_tokens ?? 0)
+    const cacheWrite = Math.trunc(value.usage.cache_creation_input_tokens ?? 0)
     // Claude Code reports `input_tokens` as the uncached part of the prompt, its cache reads and writes beside it.
     // Every usage row counts the whole prompt in `inputTokens` (the models providers do the same), so that a cache hit
     // rate is hits over the prompt and a cost per million tokens divides the right number.
-    const input = Math.trunc(value.usage.input_tokens) + cached + Math.trunc(value.usage.cache_creation_input_tokens ?? 0)
+    const input = Math.trunc(value.usage.input_tokens) + cached + cacheWrite
     events.push({
       _tag: 'Usage',
       provider: claudeCodeProtocolId,
@@ -404,6 +409,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       inputTokens: input,
       outputTokens: Math.trunc(value.usage.output_tokens),
       cachedTokens: cached,
+      ...(cacheWrite === 0 ? {} : { cacheWriteTokens: cacheWrite }),
       costMicros,
     })
   }

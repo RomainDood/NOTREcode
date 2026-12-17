@@ -18,6 +18,8 @@
 //                         turn of the CLI's own (incident 2026-12-12-warm-unposted)
 // FAKE_WARM_REPORT_GATE=<file> holds the report's own output lines (assistant text and result) after its
 //                         `task_notification` until this file exists, so a wake turn can be caught waiting for them
+// FAKE_WARM_LEDGER=1     each result carries the process's cumulative `modelUsage` (and no `model_usage_since_last_result`),
+//                         as an older warm CLI did: every turn's whole prompt is cached (reads) plus a small write
 //
 // A line read while a turn runs waits its turn (`command_lifecycle` queued). An interrupt `control_request` answers with
 // the messages still queued (`still_queued`), ends the running turn `aborted_tools` and goes on with the queue, as
@@ -59,6 +61,9 @@ let stdinEnded = false
 
 const lifecycle = (uuid, state) => write({ type: 'command_lifecycle', command_uuid: uuid, state, session_id: session })
 
+/** The process-wide ledger a `FAKE_WARM_LEDGER` result carries: each turn adds one prompt of 10 uncached, 90 read, 4 written. */
+const ledger = { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0 }
+
 const next = async () => {
   if (running !== null) return
   const line = queue.shift()
@@ -87,16 +92,34 @@ const next = async () => {
   if (tasks.length > 0) write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(task_id => ({ task_id })) })
   await opened()
   if (turn.aborted) return
-  write({
-    type: 'result',
-    subtype: 'success',
-    is_error: false,
-    terminal_reason: 'completed',
-    result: 'done',
-    session_id: session,
-    user_message_uuids: [line.uuid],
-    model_usage_since_last_result: { 'claude-opus-5-5': { inputTokens: 10, outputTokens: 5, costUSD: 0.0001 } },
-  })
+  if (process.env.FAKE_WARM_LEDGER !== undefined) {
+    ledger.inputTokens += 10
+    ledger.outputTokens += 5
+    ledger.cacheReadInputTokens += 90
+    ledger.cacheCreationInputTokens += 4
+    ledger.costUSD += 0.0001
+    write({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      terminal_reason: 'completed',
+      result: 'done',
+      session_id: session,
+      user_message_uuids: [line.uuid],
+      total_cost_usd: ledger.costUSD,
+      modelUsage: { 'claude-opus-5-5': { ...ledger } },
+    })
+  } else
+    write({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      terminal_reason: 'completed',
+      result: 'done',
+      session_id: session,
+      user_message_uuids: [line.uuid],
+      model_usage_since_last_result: { 'claude-opus-5-5': { inputTokens: 10, outputTokens: 5, costUSD: 0.0001 } },
+    })
   lifecycle(line.uuid, 'completed')
   running = null
   for (const task of tasks) void reportLater(task)

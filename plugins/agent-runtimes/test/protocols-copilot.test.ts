@@ -96,7 +96,18 @@ describe('copilot --output-format json', () => {
         type: 'assistant.usage',
         data: { model: 'gpt-5', inputTokens: 120, outputTokens: 30, cacheReadTokens: 20, cacheWriteTokens: 10, reasoningTokens: 5 },
       }),
-      [{ _tag: 'Usage', provider: 'copilot', model: 'gpt-5', inputTokens: 120, outputTokens: 30, cachedTokens: 20, costMicros: 0 }],
+      [
+        {
+          _tag: 'Usage',
+          provider: 'copilot',
+          model: 'gpt-5',
+          inputTokens: 120,
+          outputTokens: 30,
+          cachedTokens: 20,
+          cacheWriteTokens: 10,
+          costMicros: 0,
+        },
+      ],
     )
   })
 

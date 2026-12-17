@@ -33,6 +33,7 @@ const AssistantUsage = Schema.Struct({
   inputTokens: Schema.optionalKey(Schema.Number),
   outputTokens: Schema.optionalKey(Schema.Number),
   cacheReadTokens: Schema.optionalKey(Schema.Number),
+  cacheWriteTokens: Schema.optionalKey(Schema.Number),
 })
 const SessionError = Schema.Struct({ errorType: Schema.String, message: Schema.String })
 
@@ -83,6 +84,7 @@ const copilotEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>
           inputTokens: Math.trunc(usage.inputTokens ?? 0),
           outputTokens: Math.trunc(usage.outputTokens ?? 0),
           cachedTokens: Math.trunc(usage.cacheReadTokens ?? 0),
+          ...(usage.cacheWriteTokens === undefined || usage.cacheWriteTokens === 0 ? {} : { cacheWriteTokens: Math.trunc(usage.cacheWriteTokens) }),
           // Copilot's `cost` is a premium-request multiplier, not USD: reporting it as micros would invent a price.
           costMicros: 0,
         },

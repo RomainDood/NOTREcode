@@ -111,7 +111,17 @@ describe('claude code stream-json', () => {
       total_cost_usd: 0,
       usage: { input_tokens: 2, cache_read_input_tokens: 11_854, cache_creation_input_tokens: 100, output_tokens: 186 },
     })
-    assert.deepInclude(written[0] ?? {}, { _tag: 'Usage', inputTokens: 11_956, cachedTokens: 11_854 })
+    assert.deepInclude(written[0] ?? {}, { _tag: 'Usage', inputTokens: 11_956, cachedTokens: 11_854, cacheWriteTokens: 100 })
+    const ledger = eventsOf(claudeCodeProtocol, {
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: 'answer',
+      session_id: 's1',
+      total_cost_usd: 0.0001,
+      modelUsage: { 'claude-opus-5-5': { inputTokens: 10, outputTokens: 5, cacheReadInputTokens: 90, cacheCreationInputTokens: 4, costUSD: 0.0001 } },
+    })
+    assert.deepInclude(ledger[0] ?? {}, { _tag: 'Usage', inputTokens: 104, cachedTokens: 90, cacheWriteTokens: 4, ledger: 'process' })
   })
 
   // Recorded from claude 2.1.314 (2026-12-07): an `Agent` subagent runs in the background; its own lines carry

@@ -120,7 +120,16 @@ describe('opencode run --format json', () => {
     })
     assert.deepStrictEqual(events, [
       { _tag: 'Session', sessionId: 'ses-1' },
-      { _tag: 'Usage', provider: 'opencode', model: null, inputTokens: 120, outputTokens: 30, cachedTokens: 20, costMicros: 12_300 },
+      {
+        _tag: 'Usage',
+        provider: 'opencode',
+        model: null,
+        inputTokens: 120,
+        outputTokens: 30,
+        cachedTokens: 20,
+        cacheWriteTokens: 10,
+        costMicros: 12_300,
+      },
     ])
   })
 

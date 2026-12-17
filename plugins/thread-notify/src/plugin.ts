@@ -503,19 +503,23 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
               const invocation = yield* CurrentInvocation
               const target = event.input.threadId ?? invocation.scope.thread
               if (target === undefined) return
+              const asked = event.input.questions
+              const first = asked[0]
+              if (first === undefined) return
+              const question = asked.map(each => each.question).join('; ')
               yield* reportEvent({
                 event: 'question',
-                key: `question:${invocation.correlationId}:${target}:${event.input.question}`.slice(0, 400),
+                key: `question:${invocation.correlationId}:${target}:${question}`.slice(0, 400),
                 target,
                 kind: notifyQuestionExtension,
                 text: title =>
                   WatchModel.questionTextOf({
                     title,
                     target,
-                    question: event.input.question,
-                    choices: (event.input.options ?? []).map(option => option.label),
+                    question,
+                    choices: asked.flatMap(each => (each.options ?? []).map(option => option.label)),
                   }),
-                data: { question: event.input.question.slice(0, 400) },
+                data: { question: question.slice(0, 400) },
               })
             })
           },

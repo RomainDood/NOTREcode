@@ -475,6 +475,72 @@ describe('claude code arguments', () => {
       assert.deepStrictEqual(modeAndTool('all'), ['default', 'stdio'])
       assert.deepStrictEqual(modeAndTool('commands'), ['acceptEdits', 'stdio'])
       assert.deepStrictEqual(modeAndTool(null), ['dontAsk', null])
+      // A full-access turn still opens the prompt channel for questions alone: bypassPermissions plus stdio.
+      const questionsOnly = claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: true, asks: null, readInput: true })
+      assert.strictEqual(questionsOnly[questionsOnly.indexOf('--permission-mode') + 1], 'bypassPermissions')
+      assert.deepStrictEqual(questionsOnly.slice(questionsOnly.indexOf('--permission-prompt-tool'), questionsOnly.indexOf('--permission-prompt-tool') + 2), [
+        '--permission-prompt-tool',
+        'stdio',
+      ])
+    })
+
+    it('reads AskUserQuestion as one question batch and answers it with the CLI answers map', () => {
+      const asked = Option.getOrThrow(
+        prompt?.request(
+          JSON.stringify({
+            type: 'control_request',
+            request_id: 'req-ask',
+            request: {
+              subtype: 'can_use_tool',
+              tool_name: 'AskUserQuestion',
+              tool_use_id: 'toolu_ask',
+              input: {
+                questions: [
+                  {
+                    question: 'Which database?',
+                    header: 'Database',
+                    multiSelect: false,
+                    options: [{ label: 'SQLite', description: 'the file on disk' }, { label: 'Postgres' }],
+                  },
+                  { question: 'Which runtimes?', header: 'Runtime', multiSelect: true, options: [{ label: 'Node' }, { label: 'Bun' }] },
+                ],
+              },
+            },
+          }),
+        ) ?? Option.none(),
+      )
+      assert.deepStrictEqual(Option.getOrThrow(prompt?.question?.(asked) ?? Option.none()), {
+        questions: [
+          {
+            question: 'Which database?',
+            header: 'Database',
+            options: [{ label: 'SQLite', description: 'the file on disk' }, { label: 'Postgres' }],
+            multiSelect: false,
+            allowCustom: true,
+          },
+          {
+            question: 'Which runtimes?',
+            header: 'Runtime',
+            options: [{ label: 'Node' }, { label: 'Bun' }],
+            multiSelect: true,
+            allowCustom: true,
+          },
+        ],
+      })
+      const answer = JSON.parse(
+        prompt?.answerQuestion?.(asked, [
+          { selected: ['SQLite'], custom: null },
+          { selected: ['Node'], custom: 'deno' },
+        ]) ?? 'null',
+      )
+      assert.strictEqual(answer.response.response.behavior, 'allow')
+      assert.deepStrictEqual(answer.response.response.updatedInput.answers, {
+        'Which database?': 'SQLite',
+        'Which runtimes?': 'Node, deno',
+      })
+      assert.deepStrictEqual(answer.response.response.updatedInput.questions, JSON.parse(JSON.stringify(asked.input)).questions)
+      const permission = Option.getOrThrow(prompt?.request(JSON.stringify(recorded)) ?? Option.none())
+      assert.isTrue(Option.isNone(prompt?.question?.(permission) ?? Option.none()), 'a permission ask is not a question')
     })
 
     it('reads the ask and answers it on stdin, allowing with the input it asked about or denying', () => {

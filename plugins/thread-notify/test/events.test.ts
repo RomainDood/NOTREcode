@@ -20,7 +20,7 @@ const script = (request: ModelRequest) => {
   if (text.includes('break it')) return { fail: 'auth' as const }
   if (request.messages.at(-1)?.role === 'tool') return { text: ['asked'] }
   if (text.includes('ask me'))
-    return { toolCalls: [{ name: 'questions_ask', params: { question: 'Which parser should I fix?', options: [{ label: 'json' }] } }] }
+    return { toolCalls: [{ name: 'questions_ask', params: { questions: [{ question: 'Which parser should I fix?', options: [{ label: 'json' }] }] } }] }
   return { text: ['done'] }
 }
 

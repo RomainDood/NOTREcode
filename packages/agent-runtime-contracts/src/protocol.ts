@@ -80,6 +80,11 @@ export interface ExternalProtocolArgs {
    */
   readonly editsAllowed?: boolean
   /**
+   * The CLI's stdin stays open for mid-turn asks, permission or question (a `permissionPrompt` reader is active): a CLI
+   * that asks questions through its permission prompt still opens it when nobody answers permissions (`asks` null).
+   */
+  readonly readInput?: boolean
+  /**
    * Directories outside the CLI's working directory its sandbox must still write, beside the workspace: a jj workspace
    * keeps its store in another checkout (`<workspace>/.jj/repo` points at it), and a sandboxed CLI that cannot write that
    * store cannot take the lock that commits its turn.
@@ -95,6 +100,27 @@ interface ExternalPermissionAsk {
   readonly input: Schema.Json
 }
 
+/** One question a CLI asks mid-turn on its permission channel (Claude Code's `AskUserQuestion`). */
+export interface ExternalCliQuestion {
+  readonly question: string
+  readonly header?: string
+  readonly options: ReadonlyArray<{ readonly label: string; readonly description?: string; readonly preview?: string }>
+  readonly multiSelect?: boolean
+  readonly allowCustom: boolean
+  readonly preview?: string
+}
+
+/** The questions one ask carries: a batch the CLI asks as one form. */
+export interface ExternalQuestionAsk {
+  readonly questions: ReadonlyArray<ExternalCliQuestion>
+}
+
+/** What the person answered one question: the choices picked and any typed words (both empty when skipped). */
+export interface ExternalCliAnswer {
+  readonly selected: ReadonlyArray<string>
+  readonly custom: string | null
+}
+
 /**
  * A CLI that asks permission for a call mid-turn over its stdin and stdout (Claude Code's `--permission-prompt-tool
  * stdio`): its stdin stays open while the turn runs, each ask is answered on it, and it closes once the turn ended.
@@ -104,6 +130,16 @@ export interface ExternalPermissionPrompt {
   readonly request: (line: string) => Option.Option<ExternalPermissionAsk>
   /** The stdin line that answers it. */
   readonly answer: (ask: ExternalPermissionAsk, allowed: boolean) => string
+  /**
+   * The questions the ask carries when the CLI asks the person a question instead of permission (`AskUserQuestion`), none
+   * for any other tool. A CLI without questions leaves this out.
+   */
+  readonly question?: (ask: ExternalPermissionAsk) => Option.Option<ExternalQuestionAsk>
+  /** The stdin line that answers a question ask with the person's answers, in the ask's question order. */
+  readonly answerQuestion?: (
+    ask: ExternalPermissionAsk,
+    answers: ReadonlyArray<{ readonly selected: ReadonlyArray<string>; readonly custom: string | null }>,
+  ) => string
   /** A fresh reader for one process: true on the line after which the turn has ended and stdin may close. */
   readonly turnEnds: () => (line: string) => boolean
 }

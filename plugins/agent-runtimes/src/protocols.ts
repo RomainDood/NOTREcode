@@ -596,7 +596,7 @@ const claudeArgs = (input: ExternalProtocolArgs) => [
   '--forward-subagent-text',
   '--permission-mode',
   claudePermissionMode(input.fullAccess, input.asks),
-  ...(input.fullAccess || input.asks == null ? [] : ['--permission-prompt-tool', 'stdio']),
+  ...(input.asks != null || input.readInput === true ? ['--permission-prompt-tool', 'stdio'] : []),
   ...claudeDirectories(input),
   ...claudeGatewayArgs(input.mcpGateway),
   ...(input.effort == null ? [] : ['--effort', input.effort]),
@@ -635,6 +635,27 @@ const ClaudePermissionAsk = Schema.Struct({
 })
 const decodeClaudePermissionAsk = Schema.decodeUnknownOption(ClaudePermissionAsk)
 
+const ClaudeQuestionOption = Schema.Struct({
+  label: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+  preview: Schema.optionalKey(Schema.String),
+})
+const ClaudeQuestion = Schema.Struct({
+  question: Schema.String,
+  header: Schema.optionalKey(Schema.String),
+  options: Schema.optionalKey(Schema.Array(ClaudeQuestionOption)),
+  multiSelect: Schema.optionalKey(Schema.Boolean),
+})
+const ClaudeQuestionAsk = Schema.Struct({ questions: Schema.Array(ClaudeQuestion) })
+const ClaudeQuestionRecord = Schema.Struct({ type: Schema.Literal('record'), value: ClaudeQuestionAsk })
+const decodeClaudeQuestionAsk = Schema.decodeUnknownOption(ClaudeQuestionAsk)
+const decodeClaudeQuestionRecord = Schema.decodeUnknownOption(ClaudeQuestionRecord)
+const claudeQuestionsOf = (input: Schema.Json) => {
+  const direct = decodeClaudeQuestionAsk(input)
+  if (Option.isSome(direct)) return Option.some(direct.value.questions)
+  return Option.map(decodeClaudeQuestionRecord(input), record => record.value.questions)
+}
+
 /** The lines that move a turn's end: a result, and the background subagents still running when it came. */
 const ClaudeTurnLine = Schema.Struct({ type: Schema.String, subtype: Schema.optionalKey(Schema.String) })
 const decodeClaudeTurnLine = Schema.decodeUnknownOption(ClaudeTurnLine)
@@ -661,6 +682,64 @@ const claudePermissionPrompt: ExternalPermissionPrompt = {
         response: allowed ? { behavior: 'allow', updatedInput: asked.input } : { behavior: 'deny', message: 'The person declined this call in notrecode.' },
       },
     })}\n`,
+  // Claude Code's AskUserQuestion rides the same permission channel: its questions become one notrecode form, and the
+  // allow reply carries the answers map the CLI hands back to the model (keyed by question text, comma-joined).
+  question: asked =>
+    asked.tool !== 'AskUserQuestion'
+      ? Option.none()
+      : Option.map(claudeQuestionsOf(asked.input), questions => ({
+          questions: questions.flatMap(question =>
+            question.question.trim() === ''
+              ? []
+              : [
+                  {
+                    question: question.question,
+                    ...(question.header === undefined || question.header === '' ? {} : { header: question.header }),
+                    options: (question.options ?? []).flatMap(option =>
+                      option.label === ''
+                        ? []
+                        : [
+                            {
+                              label: option.label,
+                              ...(option.description === undefined || option.description === '' ? {} : { description: option.description }),
+                              ...(option.preview === undefined ? {} : { preview: option.preview }),
+                            },
+                          ],
+                    ),
+                    multiSelect: question.multiSelect === true,
+                    allowCustom: true,
+                  },
+                ],
+          ),
+        })),
+  answerQuestion: (asked, answers) => {
+    const questions = Option.getOrElse(claudeQuestionsOf(asked.input), () => [])
+    const answersByQuestion: Record<string, string> = {}
+    // Blank questions are dropped when asked, so their answers are dropped with them in the same order.
+    let answerIndex = 0
+    for (const question of questions) {
+      if (question.question.trim() === '') continue
+      const answer = answers[answerIndex]
+      answerIndex += 1
+      answersByQuestion[question.question] =
+        answer === undefined ? '' : [...answer.selected, ...(answer.custom === null || answer.custom === '' ? [] : [answer.custom])].join(', ')
+    }
+    const decodedInput = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(asked.input)
+    const base: { [key: string]: Schema.Json } = Option.isSome(decodedInput) ? { ...decodedInput.value } : {}
+    const rawQuestions = base['questions'] ?? questions
+    return `${JSON.stringify({
+      type: 'control_response',
+      response: {
+        subtype: 'success',
+        request_id: asked.id,
+        response: {
+          behavior: 'allow',
+          updatedInput: { ...base, questions: rawQuestions, answers: answersByQuestion },
+          ...(asked.callId === asked.id ? {} : { toolUseID: asked.callId }),
+        },
+      },
+    })}\n`
+  },
   turnEnds: () => {
     let running = 0
     return line => {

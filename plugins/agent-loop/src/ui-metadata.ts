@@ -99,12 +99,32 @@ export const askToolView = {
   label: 'Ask',
 } satisfies UiContribution
 
-/** The card under a `questions.ask` row: the question and the composer the Questions panel draws (`src/ui/question-card.ts`). */
+/**
+ * The card under a `questions.ask` row: the question and the composer the Questions panel draws (`src/ui/question-card.ts`).
+ * Claude Code's own AskUserQuestion row reads and carries the same bare Ask row and card, so its timeline has one row.
+ */
 export const questionTimelineCard = {
   _tag: 'SlotItem',
   plugin: 'agent-loop',
   slot: 'timeline.card:questions.ask',
   id: 'questions.card',
+  title: 'Question',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-card' },
+} satisfies UiContribution
+
+export const askUserQuestionView = {
+  _tag: 'ToolView',
+  plugin: 'agent-loop',
+  id: 'agent-loop.view.ask-user-question',
+  tool: 'AskUserQuestion',
+  label: 'Ask',
+} satisfies UiContribution
+
+export const askUserQuestionTimelineCard = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'timeline.card:AskUserQuestion',
+  id: 'questions.card.ask-user-question',
   title: 'Question',
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-card' },
 } satisfies UiContribution

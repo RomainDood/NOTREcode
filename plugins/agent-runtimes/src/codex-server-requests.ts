@@ -7,7 +7,7 @@ import type { CliAnswer, CliQuestion, PermissionRequest } from './process.ts'
  */
 interface ServerRequestAnswerers {
   readonly permission?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
-  readonly question?: ((question: CliQuestion) => Effect.Effect<CliAnswer>) | undefined
+  readonly question?: ((questions: ReadonlyArray<CliQuestion>) => Effect.Effect<ReadonlyArray<CliAnswer>>) | undefined
 }
 
 /** What the client writes back for one server request: the method's own result, or a JSON-RPC error. */
@@ -49,17 +49,27 @@ const userInputAnswers = Effect.fn('codex user input answer')(function* (answere
   const decoded = Schema.decodeUnknownOption(UserInputParams)(params)
   const answers: { [id: string]: Schema.Json } = {}
   if (Option.isNone(decoded) || answerers.question === undefined) return { answers }
-  for (const asked of decoded.value.questions) {
-    // A secret typed into a notrecode question would be stored with the thread: it is left unanswered instead.
-    if (asked.isSecret === true) continue
+  // One form carries the whole batch: a secret question is left unanswered, the others are asked together.
+  const askable = decoded.value.questions.flatMap(asked => {
+    if (asked.isSecret === true) return []
     const options = asked.options ?? []
-    const answer = yield* answerers.question({
-      question: asked.header === undefined || asked.header === '' ? asked.question : `${asked.header}: ${asked.question}`,
-      options: options.map(option => (option.description === undefined || option.description === '' ? { label: option.label } : option)),
-      allowCustom: options.length === 0 || asked.isOther === true,
-    })
-    answers[asked.id] = { answers: [...answer.selected, ...(answer.custom === null ? [] : [answer.custom])] }
-  }
+    return [
+      {
+        id: asked.id,
+        question: {
+          question: asked.header === undefined || asked.header === '' ? asked.question : `${asked.header}: ${asked.question}`,
+          options: options.map(option => (option.description === undefined || option.description === '' ? { label: option.label } : option)),
+          allowCustom: options.length === 0 || asked.isOther === true,
+        } satisfies CliQuestion,
+      },
+    ]
+  })
+  if (askable.length === 0) return { answers }
+  const replied = yield* answerers.question(askable.map(entry => entry.question))
+  askable.forEach((entry, index) => {
+    const answer = replied[index] ?? { selected: [], custom: null }
+    answers[entry.id] = { answers: [...answer.selected, ...(answer.custom === null ? [] : [answer.custom])] }
+  })
 
   return { answers }
 })
@@ -118,11 +128,14 @@ const elicitationAnswer = Effect.fn('codex elicitation answer')(function* (
   const fields = Object.entries(request.requestedSchema?.properties ?? {})
   if (fields.length !== 1 || answerers.question === undefined) return answerers.question === undefined ? cancel : decline
   const [name, field] = fields[0] ?? ['', {}]
-  const answer = yield* answerers.question({
-    question: `${server} asks: ${request.message ?? field.title ?? name}`,
-    options: (field.enum ?? (field.type === 'boolean' ? ['true', 'false'] : [])).map(label => ({ label })),
-    allowCustom: field.enum === undefined && field.type !== 'boolean',
-  })
+  const replied = yield* answerers.question([
+    {
+      question: `${server} asks: ${request.message ?? field.title ?? name}`,
+      options: (field.enum ?? (field.type === 'boolean' ? ['true', 'false'] : [])).map(label => ({ label })),
+      allowCustom: field.enum === undefined && field.type !== 'boolean',
+    },
+  ])
+  const answer = replied[0] ?? { selected: [], custom: null }
 
   const text = answer.selected[0] ?? answer.custom
   if (text === undefined || text === null) return decline

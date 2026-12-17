@@ -95,9 +95,16 @@ describe('questions (ask the user)', () => {
         const thread = yield* createThread(kernel)
         const asking = yield* kernel
           .invoke(questionsAsk, {
-            question: 'Which database should the tests use?',
-            options: [{ label: 'SQLite (Recommended)', description: 'No setup.', preview: '<table><tr><td>sqlite</td></tr></table>' }, { label: 'Postgres' }],
-            preview: '<table><tr><td>sqlite</td></tr></table>',
+            questions: [
+              {
+                question: 'Which database should the tests use?',
+                options: [
+                  { label: 'SQLite (Recommended)', description: 'No setup.', preview: '<table><tr><td>sqlite</td></tr></table>' },
+                  { label: 'Postgres' },
+                ],
+                preview: '<table><tr><td>sqlite</td></tr></table>',
+              },
+            ],
           })
           .pipe(withInvocation(agentIn(thread.id)), Effect.forkScoped)
         const pending = yield* pendingOf(kernel)
@@ -133,7 +140,9 @@ describe('questions (ask the user)', () => {
         assert.deepStrictEqual(yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice)), [], 'nothing open any more')
 
         // The same call asked again (a resumed turn re-runs it) gets the stored answer instead of a second question.
-        const again = yield* kernel.invoke(questionsAsk, { question: 'Which database should the tests use?' }).pipe(withInvocation(agentIn(thread.id)))
+        const again = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Which database should the tests use?' }] })
+          .pipe(withInvocation(agentIn(thread.id)))
         assert.deepStrictEqual([again.questionId, again.status], [pending.id, 'answered'])
       }),
     ),
@@ -145,11 +154,13 @@ describe('questions (ask the user)', () => {
         const thread = yield* createThread(kernel)
         const askHeard = Effect.fn(function* () {
           const heard = yield* Deferred.make<string>()
-          const asking = yield* kernel.invoke(questionsAsk, { question: 'Ship on Friday?', options: [{ label: 'Yes' }, { label: 'No' }] }).pipe(
-            Effect.provideService(QuestionStored, question => Effect.asVoid(Deferred.succeed(heard, question.id))),
-            withInvocation(agentIn(thread.id)),
-            Effect.forkScoped,
-          )
+          const asking = yield* kernel
+            .invoke(questionsAsk, { questions: [{ question: 'Ship on Friday?', options: [{ label: 'Yes' }, { label: 'No' }] }] })
+            .pipe(
+              Effect.provideService(QuestionStored, question => Effect.asVoid(Deferred.succeed(heard, question.id))),
+              withInvocation(agentIn(thread.id)),
+              Effect.forkScoped,
+            )
 
           return { id: yield* Deferred.await(heard), asking }
         })
@@ -171,7 +182,7 @@ describe('questions (ask the user)', () => {
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {
         const asking = yield* kernel
-          .invoke(questionsAsk, { question: 'Ship it today?', options: [{ label: 'Yes' }, { label: 'No' }] })
+          .invoke(questionsAsk, { questions: [{ question: 'Ship it today?', options: [{ label: 'Yes' }, { label: 'No' }] }] })
           .pipe(withInvocation(agentIn('t1')), Effect.forkScoped)
         const pending = yield* pendingOf(kernel)
         const first = yield* kernel.invoke(questionsAnswer, { id: pending.id, selected: ['Yes'] }).pipe(withInvocation(alice))
@@ -188,13 +199,17 @@ describe('questions (ask the user)', () => {
   it.live('an empty answer skips the question; an unanswered one expires with a note the model can act on', () =>
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {
-        const asking = yield* kernel.invoke(questionsAsk, { question: 'Rename the package?' }).pipe(withInvocation(agentIn('t1')), Effect.forkScoped)
+        const asking = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Rename the package?' }] })
+          .pipe(withInvocation(agentIn('t1')), Effect.forkScoped)
         const pending = yield* pendingOf(kernel)
         yield* kernel.invoke(questionsAnswer, { id: pending.id }).pipe(withInvocation(alice))
         const skipped = yield* Fiber.join(asking)
         assert.deepStrictEqual([skipped.status, skipped.note], ['skipped', 'The user skipped the question: continue without it and do not ask it again.'])
 
-        const expired = yield* kernel.invoke(questionsAsk, { question: 'Anyone there?', timeoutSeconds: 1 }).pipe(withInvocation(agentIn('t1', 'run-2')))
+        const expired = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Anyone there?' }], timeoutSeconds: 1 })
+          .pipe(withInvocation(agentIn('t1', 'run-2')))
         assert.strictEqual(expired.status, 'expired')
         assert.include(expired.note, 'continue with what the answer does not block')
       }),
@@ -206,7 +221,7 @@ describe('questions (ask the user)', () => {
       Effect.gen(function* () {
         const thread = yield* createThread(kernel)
         const expired = yield* kernel
-          .invoke(questionsAsk, { question: 'Ship on Friday?', options: [{ label: 'yes' }, { label: 'no' }], timeoutSeconds: 1 })
+          .invoke(questionsAsk, { questions: [{ question: 'Ship on Friday?', options: [{ label: 'yes' }, { label: 'no' }] }], timeoutSeconds: 1 })
           .pipe(withInvocation(agentIn(thread.id, 'run-late')))
         assert.strictEqual(expired.status, 'expired')
         const byAgent = yield* Effect.flip(kernel.invoke(questionsAnswer, { id: expired.questionId, selected: ['yes'] }).pipe(withInvocation(claude)))
@@ -227,7 +242,9 @@ describe('questions (ask the user)', () => {
   it.live('lateAnswers: false keeps an expired question closed', () =>
     withQuestions({ pollMillis: 10, lateAnswers: false }, kernel =>
       Effect.gen(function* () {
-        const expired = yield* kernel.invoke(questionsAsk, { question: 'Anyone there?', timeoutSeconds: 1 }).pipe(withInvocation(agentIn('t1', 'run-2')))
+        const expired = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Anyone there?' }], timeoutSeconds: 1 })
+          .pipe(withInvocation(agentIn('t1', 'run-2')))
         const late = yield* Effect.flip(kernel.invoke(questionsAnswer, { id: expired.questionId, custom: 'yes' }).pipe(withInvocation(alice)))
         assert.include(late.message, 'already expired')
       }),
@@ -238,7 +255,9 @@ describe('questions (ask the user)', () => {
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {
         const thread = yield* createThread(kernel)
-        const asking = yield* kernel.invoke(questionsAsk, { question: 'Keep the old API?' }).pipe(withInvocation(agentIn(thread.id)), Effect.forkScoped)
+        const asking = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Keep the old API?' }] })
+          .pipe(withInvocation(agentIn(thread.id)), Effect.forkScoped)
         const pending = yield* pendingOf(kernel)
         const held = (yield* kernel.invoke(threadsArchiveHolds, { thread: thread.id })).holds
         assert.deepStrictEqual(
@@ -275,7 +294,7 @@ describe('questions (ask the user)', () => {
         yield* kernel.invoke(threadsLink, { threadId: grandchild.id, parentId: child.id, kind: 'delegation' }).pipe(withInvocation(alice))
 
         const asking = yield* kernel
-          .invoke(questionsAsk, { question: 'Ship it today?', options: [{ label: 'Yes' }, { label: 'No' }] })
+          .invoke(questionsAsk, { questions: [{ question: 'Ship it today?', options: [{ label: 'Yes' }, { label: 'No' }] }] })
           .pipe(withInvocation(agentIn(grandchild.id)), Effect.forkScoped)
         const pending = yield* pendingOf(kernel)
 
@@ -307,7 +326,7 @@ describe('questions (ask the user)', () => {
       Effect.gen(function* () {
         const thread = yield* createThread(kernel)
         const asking = yield* kernel
-          .invoke(questionsAsk, { question: 'Skip me?', options: [{ label: 'Yes' }] })
+          .invoke(questionsAsk, { questions: [{ question: 'Skip me?', options: [{ label: 'Yes' }] }] })
           .pipe(withInvocation(agentIn(thread.id)), Effect.forkScoped)
         const pending = yield* pendingOf(kernel)
         const openRow = (yield* kernel.invoke(inboxList, {}).pipe(withInvocation(alice))).items.find(item => item.title === 'Skip me?')
@@ -330,7 +349,7 @@ describe('questions (ask the user)', () => {
         const thread = yield* createThread(kernel)
         const ask = (runId: string) =>
           kernel
-            .invoke(questionsAsk, { question: 'Which style?', options: [{ label: 'Concise' }, { label: 'Detailed' }] })
+            .invoke(questionsAsk, { questions: [{ question: 'Which style?', options: [{ label: 'Concise' }, { label: 'Detailed' }] }] })
             .pipe(withInvocation(agentIn(thread.id, runId)), Effect.forkScoped)
         const first = yield* ask('run-1')
         yield* pendingOf(kernel)
@@ -360,7 +379,7 @@ describe('questions (ask the user)', () => {
         const thread = yield* createThread(kernel)
         const ask = (runId: string) =>
           kernel
-            .invoke(questionsAsk, { question: 'Which style?', options: [{ label: 'Concise' }, { label: 'Detailed' }] })
+            .invoke(questionsAsk, { questions: [{ question: 'Which style?', options: [{ label: 'Concise' }, { label: 'Detailed' }] }] })
             .pipe(withInvocation(agentIn(thread.id, runId)), Effect.forkScoped)
         // Each round asks from runs of its own: a call key seen before resumes its settled question instead.
         const askTwice = (round: string) =>
@@ -403,7 +422,7 @@ describe('questions (ask the user)', () => {
         const child = yield* createThread(kernel)
         yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'delegation' }).pipe(withInvocation(alice))
         const asking = yield* kernel
-          .invoke(questionsAsk, { question: 'Tag the release?', options: [{ label: 'Yes' }] })
+          .invoke(questionsAsk, { questions: [{ question: 'Tag the release?', options: [{ label: 'Yes' }] }] })
           .pipe(withInvocation(agentIn(child.id)), Effect.forkScoped)
         const pending = yield* pendingOf(kernel)
         assert.isUndefined(pending.relayThreadId)

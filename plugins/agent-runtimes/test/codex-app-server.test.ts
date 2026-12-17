@@ -362,25 +362,49 @@ describe('codex app-server: one process per thread', () => {
 
   live('asks request_user_input as a question per prompt, never a secret one, and answers by question id', () =>
     Effect.gen(function* () {
-      const asked: Array<CliQuestion> = []
+      const asked: Array<ReadonlyArray<CliQuestion>> = []
       const session = yield* serverOf({
         mode: ['--fake-user-input'],
-        question: question => Effect.sync(() => asked.push(question)).pipe(Effect.as({ selected: ['both'], custom: null })),
+        question: questions => Effect.sync(() => asked.push(questions)).pipe(Effect.as(questions.map(() => ({ selected: ['both'], custom: null })))),
       })
       assert.include(textsOf(yield* eventsOfTurn(session, 'style')).join('\n'), 'decision:{"answers":{"q1":{"answers":["both"]}}}')
       assert.deepStrictEqual(asked, [
-        {
-          question: 'Style: Trim both ends?',
-          options: [
-            { label: 'both', description: 'trim()' },
-            { label: 'start', description: 'trimStart()' },
-          ],
-          allowCustom: false,
-        },
+        [
+          {
+            question: 'Style: Trim both ends?',
+            options: [
+              { label: 'both', description: 'trim()' },
+              { label: 'start', description: 'trimStart()' },
+            ],
+            allowCustom: false,
+          },
+        ],
       ])
       // Nobody to ask: an empty answer, so the turn goes on instead of waiting.
       const unanswered = yield* Effect.scoped(Effect.flatMap(serverOf({ mode: ['--fake-user-input'] }), again => eventsOfTurn(again, 'style')))
       assert.include(textsOf(unanswered).join('\n'), 'decision:{"answers":{}}')
+    }),
+  )
+
+  live('asks a whole request_user_input batch in one question call and answers every id from it', () =>
+    Effect.gen(function* () {
+      const asked: Array<ReadonlyArray<CliQuestion>> = []
+      const session = yield* serverOf({
+        mode: ['--fake-user-input-many'],
+        question: questions =>
+          Effect.sync(() => asked.push(questions)).pipe(
+            Effect.as(questions.map((_question, index) => (index === 0 ? { selected: ['both'], custom: null } : { selected: [], custom: 'bare' }))),
+          ),
+      })
+      assert.include(textsOf(yield* eventsOfTurn(session, 'style')).join('\n'), 'decision:{"answers":{"q1":{"answers":["both"]},"q2":{"answers":["bare"]}}}')
+      assert.strictEqual(asked.length, 1, 'one question call carries the whole batch')
+      assert.deepStrictEqual(
+        asked[0]?.map(question => [question.question, question.allowCustom]),
+        [
+          ['Style: Trim both ends?', false],
+          ['Name: What name?', true],
+        ],
+      )
     }),
   )
 
@@ -389,7 +413,7 @@ describe('codex app-server: one process per thread', () => {
       const asked: Array<CliQuestion> = []
       const session = yield* serverOf({
         mode: ['--fake-elicitation'],
-        question: question => Effect.sync(() => asked.push(question)).pipe(Effect.as({ selected: [], custom: '42' })),
+        question: questions => Effect.sync(() => asked.push(...questions)).pipe(Effect.as(questions.map(() => ({ selected: [], custom: '42' })))),
       })
       assert.include(textsOf(yield* eventsOfTurn(session, 'issue')).join('\n'), 'decision:{"action":"accept","content":{"issue":42}}')
       assert.deepStrictEqual(asked, [{ question: 'tracker asks: Which issue?', options: [], allowCustom: true }])
@@ -666,7 +690,7 @@ describe('codex app-server: a runtime that names the protocol', () => {
     ),
   )
 
-  const questionSession = (use: Effect.Effect<void, unknown, Kernel | NodeServices.NodeServices>) =>
+  const questionSession = (use: Effect.Effect<void, unknown, Kernel | NodeServices.NodeServices>, flag = '--fake-user-input') =>
     Effect.flatMap(scratch, dirs =>
       Effect.gen(function* () {
         const path = yield* Path.Path
@@ -678,7 +702,7 @@ describe('codex app-server: a runtime that names the protocol', () => {
             plugins: [approvalsPlugin({ defaultMode: 'ask' })],
             providers: [
               {
-                definition: { id: 'codex', description: 'Codex.', protocol: 'codex', binary: process.execPath, args: [fixture, '--fake-user-input'] },
+                definition: { id: 'codex', description: 'Codex.', protocol: 'codex', binary: process.execPath, args: [fixture, flag] },
                 protocols: [],
               },
             ],
@@ -718,6 +742,26 @@ describe('codex app-server: a runtime that names the protocol', () => {
         assert.deepStrictEqual(yield* statesUntil(started.runId, 'completed'), ['queued', 'running', 'waitingApproval', 'running', 'completed'])
         assert.include(textOf(yield* messagesOf(threadId)), 'decision:{"answers":{"q1":{"answers":["start"]}}}')
       }),
+    ),
+  )
+
+  live('a batched request_user_input parks once, stores one batch, and answers every id when the person replies', () =>
+    questionSession(
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const threadId = yield* threadWith('tidy greet()')
+        const started = yield* kernel.invoke(agentRun, { threadId, agent: 'codex' })
+        yield* statesUntil(started.runId, 'waitingApproval')
+        const open = (yield* kernel.invoke(questionsList, { threadId })).toSorted((left, right) => (left.batch?.index ?? 0) - (right.batch?.index ?? 0))
+        assert.strictEqual(open.length, 2, 'one form of two questions, one run wait')
+        assert.strictEqual(open[0]?.batch?.id, open[1]?.batch?.id)
+        assert.strictEqual(open[0]?.batch?.total, 2)
+        yield* kernel.invoke(questionsAnswer, { id: open[0]?.id ?? '', selected: ['start'] })
+        yield* kernel.invoke(questionsAnswer, { id: open[1]?.id ?? '', custom: 'Ada' })
+        assert.deepStrictEqual(yield* statesUntil(started.runId, 'completed'), ['queued', 'running', 'waitingApproval', 'running', 'completed'])
+        assert.include(textOf(yield* messagesOf(threadId)), 'decision:{"answers":{"q1":{"answers":["start"]},"q2":{"answers":["Ada"]}}}')
+      }),
+      '--fake-user-input-many',
     ),
   )
 

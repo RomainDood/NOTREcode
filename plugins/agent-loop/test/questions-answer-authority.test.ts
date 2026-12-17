@@ -57,8 +57,7 @@ const body = Effect.gen(function* () {
 
   const asking = yield* kernel
     .invoke(questionsAsk, {
-      question: 'Which database should the tests use?',
-      options: [{ label: 'SQLite' }, { label: 'Postgres' }],
+      questions: [{ question: 'Which database should the tests use?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] }],
       threadId: thread.id,
     })
     .pipe(as(askingAgent, { thread: thread.id }), Effect.forkScoped)
@@ -88,7 +87,16 @@ const body = Effect.gen(function* () {
   assert.strictEqual(answered.answer?.by, 'local')
   // The answer is the record and the choice, never a chat message: a thread must not grow a second copy of the person's
   // words (the r2 captures showed the same reply twice; that was two fixture sends, and this pins the real invariant).
+  // The ask posts its own tool-call row so the timeline can draw the form; the answer itself adds no message.
   const shown = yield* kernel.invoke(messagesList, { thread: thread.id }).pipe(as(person))
-  assert.strictEqual(shown.messages.length, 0, 'answering a question posts nothing into the thread')
+  assert.deepStrictEqual(
+    shown.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))),
+    [],
+    'answering a question posts no text into the thread',
+  )
+  assert.isTrue(
+    shown.messages.every(message => message.author.kind !== 'human'),
+    'the only messages are the ask tool row and my answer is the record, not a chat message',
+  )
   assert.deepStrictEqual((yield* Fiber.join(asking)).selected, ['Postgres'])
 })

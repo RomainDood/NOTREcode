@@ -487,26 +487,35 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const questionWaits = yield* Ref.make(0)
     const unanswered: CliAnswer = { selected: [], custom: null }
     const askQuestion = questionsLoaded
-      ? (question: CliQuestion) =>
+      ? (questions: ReadonlyArray<CliQuestion>) =>
           Effect.gen(function* () {
-            const asked = `${input.agent} asks: ${question.question}`
-            const answer = yield* Deferred.make<CliAnswer>()
+            const single = questions.length === 1
+            const specs = questions.map(question => ({
+              // One question keeps the asker's name in the prompt the card and inbox show; a batch carries headers.
+              question: single ? `${input.agent} asks: ${question.question}` : question.question,
+              ...(question.header === undefined ? {} : { header: question.header }),
+              options: question.options,
+              ...(question.multiSelect === true ? { multiSelect: true } : {}),
+              allowCustom: question.allowCustom,
+              ...(question.preview === undefined ? {} : { preview: question.preview }),
+            }))
+            const asked = specs[0]?.question ?? `${input.agent} asks: question`
+            const blank = questions.map((): CliAnswer => unanswered)
+            const answer = yield* Deferred.make<ReadonlyArray<CliAnswer>>()
             const stored = yield* Deferred.make<void>()
-            const asking = yield* kernel
-              .invoke(questionsAsk, { question: asked, options: question.options, allowCustom: question.allowCustom, threadId: input.threadId })
-              .pipe(
-                Effect.provideService(QuestionStored, () => Deferred.succeed(stored, undefined)),
-                withInvocation(as),
-                Effect.map((outcome): CliAnswer => ({ selected: outcome.selected, custom: outcome.custom })),
-                Effect.catch(() => Effect.succeed(unanswered)),
-                Effect.flatMap(answered => Deferred.succeed(answer, answered)),
-                Effect.forkChild,
-              )
+            const asking = yield* kernel.invoke(questionsAsk, { questions: specs, threadId: input.threadId }).pipe(
+              Effect.provideService(QuestionStored, () => Deferred.succeed(stored, undefined)),
+              withInvocation(as),
+              Effect.map((outcome): ReadonlyArray<CliAnswer> => outcome.answers.map(entry => ({ selected: entry.selected, custom: entry.custom }))),
+              Effect.catch(() => Effect.succeed(blank)),
+              Effect.flatMap(answered => Deferred.succeed(answer, answered)),
+              Effect.forkChild,
+            )
             // Park only once the question is stored: the card reads it as soon as the run waits, and reads it once.
             yield* Effect.raceFirst(Fiber.await(asking), Deferred.await(stored))
             const request = {
               tool: cliQuestionTool,
-              input: { question: asked, options: question.options.map(option => option.label) },
+              input: { question: asked, options: (questions[0]?.options ?? []).map(option => option.label) },
               cwd: root.root,
               agent: input.agent,
               account: (yield* Ref.get(currentAccount)) ?? input.execution?.account ?? input.account ?? input.sessionAccount ?? null,
@@ -530,10 +539,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               withInvocation(as),
               Effect.orElseSucceed(() => []),
             )
-            for (const left of open.filter(row => row.question === asked))
+            // Withdrawing one question of a batch withdraws the whole ask: match every question of this ask, not only the
+            // first (a first already answered elsewhere leaves its siblings open).
+            for (const left of open.filter(row => specs.some(spec => spec.question === row.question)))
               yield* kernel.invoke(questionsWithdraw, { id: left.id, skipped }).pipe(withInvocation(as), Effect.ignore)
 
-            return unanswered
+            return blank
           })
       : undefined
     const sessionId = yield* Ref.make<string | null>(input.sessionId)

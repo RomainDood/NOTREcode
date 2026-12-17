@@ -60,6 +60,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'questions.link impl sqlite strength=default',
         'questions.unlink impl sqlite strength=default',
         'questions.get impl sqlite strength=default',
+        'questions.batch impl sqlite strength=default',
         'questions.list impl sqlite strength=default',
         'questions.board impl sqlite strength=default',
         '(when loaded) finalize questions-pending',

@@ -49,7 +49,9 @@ const connectionAs = (kernel: KernelShape, reader: Invocation) =>
 /** Asks `question` in `thread` as the agent and returns once the list holds it; the ask waits on its own fiber. */
 const asked = (kernel: KernelShape, thread: string, question: string) =>
   Effect.gen(function* () {
-    yield* kernel.invoke(questionsAsk, { question, options: [{ label: 'yes' }, { label: 'no' }] }).pipe(withInvocation(agentIn(thread)), Effect.forkScoped)
+    yield* kernel
+      .invoke(questionsAsk, { questions: [{ question, options: [{ label: 'yes' }, { label: 'no' }] }] })
+      .pipe(withInvocation(agentIn(thread)), Effect.forkScoped)
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for another fiber's insert, yielding between reads
     while (true) {
       const listed = yield* kernel.invoke(questionsList, { status: 'open' }).pipe(withInvocation(alice))

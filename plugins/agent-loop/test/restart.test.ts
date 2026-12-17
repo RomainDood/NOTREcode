@@ -48,7 +48,7 @@ describe('a question held across a restart', () => {
           {
             ...common,
             agentLoop: loop,
-            turns: [{ toolCalls: [{ name: 'questions_ask', params: { question, options: [{ label: 'SQLite' }, { label: 'Postgres' }] } }] }],
+            turns: [{ toolCalls: [{ name: 'questions_ask', params: { questions: [{ question, options: [{ label: 'SQLite' }, { label: 'Postgres' }] }] } }] }],
           },
           Effect.scoped(
             Effect.gen(function* () {

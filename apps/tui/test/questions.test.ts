@@ -42,8 +42,12 @@ describe('the agent question card', () => {
                   {
                     name: 'questions_ask',
                     params: {
-                      question: 'Which database should the queue use?',
-                      options: [{ label: 'SQLite', description: 'the file already on disk' }, { label: 'Postgres' }],
+                      questions: [
+                        {
+                          question: 'Which database should the queue use?',
+                          options: [{ label: 'SQLite', description: 'the file already on disk' }, { label: 'Postgres' }],
+                        },
+                      ],
                     },
                   },
                 ],
@@ -52,7 +56,7 @@ describe('the agent question card', () => {
                 toolCalls: [
                   {
                     name: 'questions_ask',
-                    params: { question: 'Keep the default timeout?', options: [{ label: 'Keep 30 min' }, { label: 'Make it 10 min' }] },
+                    params: { questions: [{ question: 'Keep the default timeout?', options: [{ label: 'Keep 30 min' }, { label: 'Make it 10 min' }] }] },
                   },
                 ],
               },

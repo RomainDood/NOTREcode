@@ -276,8 +276,8 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
    * Absent on a full-access thread, and for a CLI with no way to ask mid-turn.
    */
   readonly askPermission?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
-  /** The person answers a question the CLI asks mid-turn (Codex's app-server); absent when no questions plugin is loaded. */
-  readonly askQuestion?: ((question: CliQuestion) => Effect.Effect<CliAnswer>) | undefined
+  /** The person answers the questions the CLI asks mid-turn (Codex's app-server, Claude's AskUserQuestion); absent when no questions plugin is loaded. */
+  readonly askQuestion?: ((questions: ReadonlyArray<CliQuestion>) => Effect.Effect<ReadonlyArray<CliAnswer>>) | undefined
   /** With `askPermission`: the thread's mode lets file edits run unasked (`auto-edit`), so only commands ask. */
   readonly editsAllowed?: boolean
   /** The way out a turn names when its CLI died while it waited on an answer: the fresh turn on this thread and agent. */
@@ -367,8 +367,11 @@ export const spawnEnvironment = (input: {
 /** Something a CLI asks the person mid-turn that is not a call: the question, its choices and whether a typed answer fits. */
 export interface CliQuestion {
   readonly question: string
-  readonly options: ReadonlyArray<{ readonly label: string; readonly description?: string }>
+  readonly header?: string
+  readonly options: ReadonlyArray<{ readonly label: string; readonly description?: string; readonly preview?: string }>
+  readonly multiSelect?: boolean
   readonly allowCustom: boolean
+  readonly preview?: string
 }
 
 /** The person's answer: the chosen labels and a typed answer; both empty when they skipped it or nobody answered. */
@@ -402,9 +405,10 @@ export const runExternalProcess = <E>(
     Effect.gen(function* () {
       const images = request.images ?? []
       const stdin = request.protocol.stdin(request.prompt, images)
-      // A CLI that asks permission on its stdin, on a turn someone can answer: its stdin stays open for the answers.
+      // A CLI that asks on its stdin (permission, or a question), on a turn someone can answer: its stdin stays open for the answers.
       const ask = request.askPermission
-      const prompt = ask === undefined || stdin === null ? undefined : request.protocol.permissionPrompt
+      const askQuestion = request.askQuestion
+      const prompt = stdin === null || (ask === undefined && askQuestion === undefined) ? undefined : request.protocol.permissionPrompt
       // A sandboxed CLI writes only inside its working directory: the store a workspace keeps beside it (a jj secondary
       // workspace, a git worktree) needs `--add-dir`, or the turn cannot take the lock that commits it (owner r119).
       const writableDirs = request.editsAllowed === true && !request.fullAccess ? yield* vcsStoreDirs(request.cwd) : []
@@ -419,8 +423,9 @@ export const runExternalProcess = <E>(
         directories: request.directories,
         effort: request.effort ?? null,
         instructions: request.instructions ?? null,
-        asks: prompt === undefined ? null : request.editsAllowed === true ? 'commands' : 'all',
+        asks: ask === undefined ? null : request.editsAllowed === true ? 'commands' : 'all',
         editsAllowed: request.editsAllowed === true,
+        readInput: prompt !== undefined,
         writableDirs,
       })
       // The account's profile variables select its CLI session; the base is the calling thread's terminal environment, so
@@ -477,11 +482,33 @@ export const runExternalProcess = <E>(
             if (subagents.length > 0) yield* request.onEvents(subagents, key)
             return
           }
-          if (prompt !== undefined && ask !== undefined) {
+          if (prompt !== undefined) {
             const asked = prompt.request(line)
             if (Option.isSome(asked)) {
               // An ask an earlier server acknowledged was answered by it: the CLI does not wait on it twice.
               if (replay) return
+              const cut = () =>
+                new ExternalAgentFailure({
+                  message: `delivery uncertain: the ${request.binary} that asked about ${asked.value.tool} ended before the answer reached it, so the turn was cut short`,
+                  hint:
+                    request.freshTurnHint ??
+                    'Read what already happened (`notre runs show <runId>`), then start the turn again in a new CLI session: agent.run with `freshSession: true` sends the last message of the thread again.',
+                })
+              // A question on the permission channel (Claude Code's AskUserQuestion) is a notrecode question, answered as
+              // the tool's own result: the request's permission reply carries the answers map.
+              const questionAsk = prompt.question === undefined ? Option.none() : prompt.question(asked.value)
+              if (Option.isSome(questionAsk) && askQuestion !== undefined && prompt.answerQuestion !== undefined) {
+                const decided = yield* Effect.interruptible(askQuestion(questionAsk.value.questions))
+                if (yield* Deferred.isDone(cliGone)) return yield* cut()
+                yield* Queue.offer(answers, prompt.answerQuestion(asked.value, decided))
+                return
+              }
+              if (ask === undefined) {
+                // Nobody answers permissions on this turn (a full-access thread or approvals off): a permission ask is
+                // denied, except the questions answered above.
+                yield* Queue.offer(answers, prompt.answer(asked.value, false))
+                return
+              }
               // The CLI waits on this answer: the person decides on the run's approval card. A keeper line is handled
               // uninterruptibly, but this wait is on a person: a server handing over leaves it unacknowledged, and its
               // successor asks on the same card.
@@ -490,13 +517,7 @@ export const runExternalProcess = <E>(
               )
               // The CLI died while it waited (its keeper was killed): nothing reads an answer, and a write to that
               // connection never returns, so the turn ends here instead of driving a run nobody can finish.
-              if (yield* Deferred.isDone(cliGone))
-                return yield* new ExternalAgentFailure({
-                  message: `delivery uncertain: the ${request.binary} that asked to run ${asked.value.tool} ended before the answer reached it, so the turn was cut short`,
-                  hint:
-                    request.freshTurnHint ??
-                    'Read what already happened (`notre runs show <runId>`), then start the turn again in a new CLI session: agent.run with `freshSession: true` sends the last message of the thread again.',
-                })
+              if (yield* Deferred.isDone(cliGone)) return yield* cut()
               yield* Queue.offer(answers, prompt.answer(asked.value, allowed))
               return
             }

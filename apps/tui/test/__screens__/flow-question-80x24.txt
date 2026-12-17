@@ -1,7 +1,7 @@
 ┌─ threads 1 ──────────┐┌─ Ask me one thing ───────────────────────────────────┐
 │/ search              ││ you                                                  │
 │● Ask me one thing    ││  Ask me one thing                                    │
-│                      ││  ▸ questions.ask question=Which database … … running │
+│                      ││  ▸ questions.ask {"questions":[{"question… … running │
 │                      ││  ── Answered on <machine> · scripted/default ──      │
 │                      ││                                                      │
 │                      ││ ❓ Agent asks                                        │

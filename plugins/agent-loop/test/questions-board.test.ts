@@ -52,10 +52,10 @@ const createThread = (kernel: KernelShape) => kernel.invoke(threadsCreate, { tit
 const asked = (kernel: KernelShape, thread: string, question: string, runId: string) =>
   Effect.gen(function* () {
     const call = yield* kernel
-      .invoke(messagesSend, { thread, parts: [{ _tag: 'ToolCall', callId: `call-${runId}`, tool: questionsAsk.id, input: { question } }] })
+      .invoke(messagesSend, { thread, parts: [{ _tag: 'ToolCall', callId: `call-${runId}`, tool: questionsAsk.id, input: { questions: [{ question }] } }] })
       .pipe(withInvocation(agentIn(thread, runId)))
     const asking = yield* kernel
-      .invoke(questionsAsk, { question, options: [{ label: 'yes' }, { label: 'no' }] })
+      .invoke(questionsAsk, { questions: [{ question, options: [{ label: 'yes' }, { label: 'no' }] }] })
       .pipe(withInvocation(agentIn(thread, runId)), Effect.forkScoped)
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for another fiber's insert, yielding between reads
     while (true) {

@@ -67,7 +67,7 @@ const seededQuestion = (kernel: KernelShape, root: string) =>
   Effect.gen(function* () {
     const thread = yield* kernel.invoke(threadsCreate, { title: 'Questions and asks', project: root }).pipe(withInvocation(alice))
     const asking = yield* kernel
-      .invoke(questionsAsk, { question: 'Ship on Friday?', options: [{ label: 'yes' }, { label: 'no' }] })
+      .invoke(questionsAsk, { questions: [{ question: 'Ship on Friday?', options: [{ label: 'yes' }, { label: 'no' }] }] })
       .pipe(withInvocation(agentIn(thread.id, 'run-ship')), Effect.forkScoped)
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for another fiber's insert, yielding between reads
     while (true) {

@@ -79,11 +79,11 @@ describe('questions: slice 1 (anchor, answer provenance, withdraw, list)', () =>
         yield* kernel
           .invoke(messagesSend, {
             thread: thread.id,
-            parts: [{ _tag: 'ToolCall', callId: 'call-ship', tool: questionsAsk.id, input: { question: 'Ship on Friday?' } }],
+            parts: [{ _tag: 'ToolCall', callId: 'call-ship', tool: questionsAsk.id, input: { questions: [{ question: 'Ship on Friday?' }] } }],
           })
           .pipe(withInvocation(agentIn(thread.id, 'run-ship')))
         const asking = yield* kernel
-          .invoke(questionsAsk, { question: 'Ship on Friday?', options: [{ label: 'yes' }, { label: 'no' }] })
+          .invoke(questionsAsk, { questions: [{ question: 'Ship on Friday?', options: [{ label: 'yes' }, { label: 'no' }] }] })
           .pipe(withInvocation(agentIn(thread.id, 'run-ship')), Effect.forkScoped)
         const asked = yield* openQuestion(kernel, 'Ship on Friday?')
         assert.strictEqual((yield* kernel.invoke(questionsGet, { threadId: thread.id, callId: 'call-ship' }).pipe(withInvocation(alice))).id, asked.id)
@@ -111,11 +111,11 @@ describe('questions: slice 1 (anchor, answer provenance, withdraw, list)', () =>
       Effect.gen(function* () {
         const thread = yield* createThread(kernel)
         const firstRun = yield* kernel
-          .invoke(questionsAsk, { question: 'Ship on Friday?', options: [{ label: 'yes' }, { label: 'no' }] })
+          .invoke(questionsAsk, { questions: [{ question: 'Ship on Friday?', options: [{ label: 'yes' }, { label: 'no' }] }] })
           .pipe(withInvocation(agentIn(thread.id, 'run-ship')), Effect.forkScoped)
         const first = yield* openQuestion(kernel, 'Ship on Friday?')
         const secondRun = yield* kernel
-          .invoke(questionsAsk, { question: 'Tag the release?', options: [{ label: 'yes' }, { label: 'no' }] })
+          .invoke(questionsAsk, { questions: [{ question: 'Tag the release?', options: [{ label: 'yes' }, { label: 'no' }] }] })
           .pipe(withInvocation(agentIn(thread.id, 'run-tag')), Effect.forkScoped)
         const second = yield* openQuestion(kernel, 'Tag the release?')
         assert.notStrictEqual(first.id, second.id)
@@ -159,7 +159,7 @@ describe('questions: slice 1 (anchor, answer provenance, withdraw, list)', () =>
         const thread = yield* createThread(kernel)
         const other = yield* createThread(kernel)
         const asking = yield* kernel
-          .invoke(questionsAsk, { question: 'Keep the old API?', options: [{ label: 'yes' }, { label: 'no' }] })
+          .invoke(questionsAsk, { questions: [{ question: 'Keep the old API?', options: [{ label: 'yes' }, { label: 'no' }] }] })
           .pipe(withInvocation(agentIn(thread.id, 'run-api')), Effect.forkScoped)
         const asked = yield* openQuestion(kernel, 'Keep the old API?')
 
@@ -231,7 +231,7 @@ describe('questions: slice 1 (anchor, answer provenance, withdraw, list)', () =>
       Effect.gen(function* () {
         const thread = yield* createThread(kernel)
         const asking = yield* kernel
-          .invoke(questionsAsk, { question: 'Rename the package?', options: [{ label: 'yes' }, { label: 'no' }] })
+          .invoke(questionsAsk, { questions: [{ question: 'Rename the package?', options: [{ label: 'yes' }, { label: 'no' }] }] })
           .pipe(withInvocation(agentIn(thread.id, 'run-rename')), Effect.forkScoped)
         const asked = yield* openQuestion(kernel, 'Rename the package?')
 
@@ -252,7 +252,7 @@ describe('questions: slice 1 (anchor, answer provenance, withdraw, list)', () =>
 
         // Answered is terminal for the agent too.
         const answeredAsk = yield* kernel
-          .invoke(questionsAsk, { question: 'Keep the CLI?', options: [{ label: 'yes' }] })
+          .invoke(questionsAsk, { questions: [{ question: 'Keep the CLI?', options: [{ label: 'yes' }] }] })
           .pipe(withInvocation(agentIn(thread.id, 'run-cli')), Effect.forkScoped)
         const answered = yield* openQuestion(kernel, 'Keep the CLI?')
         yield* kernel.invoke(questionsAnswer, { id: answered.id, selected: ['yes'] }).pipe(withInvocation(alice))
@@ -268,14 +268,14 @@ describe('questions: slice 1 (anchor, answer provenance, withdraw, list)', () =>
       Effect.gen(function* () {
         const thread = yield* createThread(kernel)
         const answering = yield* kernel
-          .invoke(questionsAsk, { question: 'Ship on Friday?', options: [{ label: 'yes' }] })
+          .invoke(questionsAsk, { questions: [{ question: 'Ship on Friday?', options: [{ label: 'yes' }] }] })
           .pipe(withInvocation(agentIn(thread.id, 'run-ship')), Effect.forkScoped)
         const shipped = yield* openQuestion(kernel, 'Ship on Friday?')
         yield* kernel.invoke(questionsAnswer, { id: shipped.id, selected: ['yes'] }).pipe(withInvocation(alice))
         yield* Fiber.join(answering)
 
         const open = yield* kernel
-          .invoke(questionsAsk, { question: 'Tag the release?', options: [{ label: 'yes' }] })
+          .invoke(questionsAsk, { questions: [{ question: 'Tag the release?', options: [{ label: 'yes' }] }] })
           .pipe(withInvocation(agentIn(thread.id, 'run-tag')), Effect.forkScoped)
         const tagging = yield* openQuestion(kernel, 'Tag the release?')
         yield* kernel.invoke(questionsWithdraw, { id: tagging.id }).pipe(withInvocation(agentIn(thread.id, 'run-tag')))

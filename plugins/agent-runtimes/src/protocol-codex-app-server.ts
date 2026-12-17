@@ -431,7 +431,7 @@ export interface CodexAppServerOptions {
    * The person answers what the server asks that is not a call (`request_user_input`, an MCP server's form) as a notrecode
    * question. Absent answers nothing, and the server gets an empty answer instead of waiting.
    */
-  readonly question?: ((question: CliQuestion) => Effect.Effect<CliAnswer>) | undefined
+  readonly question?: ((questions: ReadonlyArray<CliQuestion>) => Effect.Effect<ReadonlyArray<CliAnswer>>) | undefined
   /** Registers the way to stop the server (an interrupt); the release below drops it. */
   readonly register?: ((started: StartedCli) => void) | undefined
   readonly unregister?: () => void

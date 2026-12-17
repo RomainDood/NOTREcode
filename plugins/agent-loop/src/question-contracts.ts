@@ -9,6 +9,7 @@ import { Context, Effect, Schema } from 'effect'
  */
 
 const maxOptions = 12
+const maxQuestions = 12
 const maxPreviewChars = 200_000
 
 const QuestionOption = Schema.Struct({
@@ -18,6 +19,18 @@ const QuestionOption = Schema.Struct({
   preview: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(maxPreviewChars))),
 })
 type QuestionOption = typeof QuestionOption.Type
+
+/** One question of a `questions.ask` call: its prompt, optional header, choices and answer mode. */
+export const AskQuestion = Schema.Struct({
+  question: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4_000)),
+  /** A short label above the question (`Database`, `Scope`): Claude Code's own question header. */
+  header: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(80))),
+  options: Schema.optionalKey(Schema.Array(QuestionOption).check(Schema.isMaxLength(maxOptions))),
+  multiSelect: Schema.optionalKey(Schema.Boolean),
+  allowCustom: Schema.optionalKey(Schema.Boolean),
+  preview: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(maxPreviewChars))),
+})
+export type AskQuestion = typeof AskQuestion.Type
 
 const QuestionStatus = Schema.Literals(['open', 'answered', 'skipped', 'withdrawn', 'expired'])
 type QuestionStatus = typeof QuestionStatus.Type
@@ -106,11 +119,24 @@ export const Question = Schema.Struct({
   /** The top thread of the asking thread's delegation chain, where the question is relayed; absent when asked in a top-level thread. */
   relayThreadId: Schema.optionalKey(Schema.String),
   question: Schema.String,
+  /** A short label above the question, when the asker gave one. */
+  header: Schema.optionalKey(Schema.String),
   options: Schema.Array(QuestionOption),
   multiSelect: Schema.Boolean,
   allowCustom: Schema.Boolean,
   /** Self-contained HTML the UI shows in a sandboxed frame (no network, no access to the page); null without one. */
   preview: Schema.NullOr(Schema.String),
+  /**
+   * Where the question sits when one `questions.ask` call asked several: the batch is the first question's id, `index`
+   * its 0-based place and `total` how many the call asked. Absent on a single-question ask and on older rows.
+   */
+  batch: Schema.optionalKey(
+    Schema.Struct({
+      id: Schema.String,
+      index: Schema.Int,
+      total: Schema.Int,
+    }),
+  ),
   status: QuestionStatus,
   /** Why a withdrawn question was withdrawn when the agent did not: `asked again`, once a newer identical ask was answered. */
   withdrawnReason: Schema.optionalKey(Schema.String),
@@ -152,11 +178,26 @@ export class QuestionIdInvalid extends Schema.TaggedError<QuestionIdInvalid>()('
 
 const QuestionError = Schema.Union([QuestionNotFound, QuestionRefused, QuestionIdInvalid, QuestionStorageFailure])
 
-export const AskOutcome = Schema.Struct({
+export const AskAnswer = Schema.Struct({
   questionId: Schema.String,
+  question: Schema.String,
+  header: Schema.optionalKey(Schema.String),
   status: QuestionStatus,
   selected: Schema.Array(Schema.String),
   custom: Schema.NullOr(Schema.String),
+})
+export type AskAnswer = typeof AskAnswer.Type
+
+export const AskOutcome = Schema.Struct({
+  /** The first question's id (the batch id when several were asked). */
+  questionId: Schema.String,
+  /** The call's overall status: `answered` when any question was answered, `skipped` when every one was skipped. */
+  status: QuestionStatus,
+  /** The first question's answer, mirrored for one-question callers. */
+  selected: Schema.Array(Schema.String),
+  custom: Schema.NullOr(Schema.String),
+  /** Every question of the call, in the order it asked them. */
+  answers: Schema.Array(AskAnswer),
   /** What to do next, in words the model can act on. */
   note: Schema.String,
 })
@@ -166,13 +207,9 @@ export const questionsAsk = defineOperation({
   id: 'questions.ask',
   kind: 'mutation',
   description:
-    'Ask the user a question and wait for the answer: brief and self-contained, with `options` to pick from (put a recommended one first and say so), `multiSelect` for several, and `allowCustom` (default true) for a typed answer. `preview` is optional self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network; an option can carry its own `preview` the same way, shown under its choice. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped it: continue without it and do not ask again. Runs only when the work needs the user’s decision.',
+    'Ask the user one or several questions in one form and wait for the answers. Each question is brief and self-contained, with `options` to pick from (put a recommended one first and say so), `multiSelect` for several, and `allowCustom` (default true) for a typed answer; `header` is an optional short label (e.g. `Database`). Ask several in one call when they belong together: they render as one form the user submits once, and the call returns every answer. `preview` is optional self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network; an option can carry its own `preview` the same way, shown under its choice. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped that question: continue without it and do not ask it again. Runs only when the work needs the user’s decision.',
   input: Schema.Struct({
-    question: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4_000)),
-    options: Schema.optionalKey(Schema.Array(QuestionOption).check(Schema.isMaxLength(maxOptions))),
-    multiSelect: Schema.optionalKey(Schema.Boolean),
-    allowCustom: Schema.optionalKey(Schema.Boolean),
-    preview: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(maxPreviewChars))),
+    questions: Schema.Array(AskQuestion).check(Schema.isMinLength(1), Schema.isMaxLength(maxQuestions)),
     threadId: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
     timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 3_600 }))).annotate({
       description: 'How long to wait; default from config (30 minutes). An unanswered question expires.',
@@ -284,6 +321,20 @@ export const questionsUnlink = defineOperation({
     value: Schema.NonEmptyString,
   }),
   output: Question,
+  error: QuestionError,
+})
+
+export const questionsBatch = defineOperation({
+  id: 'questions.batch',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'Every question a `questions.ask` tool call of a thread asked, in the order it asked them: a one-question call answers a list of one. The timeline card reads it by the slot’s `threadId` and `callId`. Read-only.',
+  input: Schema.Struct({
+    threadId: Schema.NonEmptyString,
+    callId: Schema.NonEmptyString,
+  }),
+  output: Schema.Array(Question),
   error: QuestionError,
 })
 
@@ -461,6 +512,7 @@ export const questionOperations = [
   questionsLink,
   questionsUnlink,
   questionsGet,
+  questionsBatch,
   questionsList,
   questionsBoard,
 ] as const

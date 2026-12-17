@@ -17,6 +17,7 @@ const OpenQuestions = Schema.Array(
     options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.optionalKey(Schema.String) })),
     multiSelect: Schema.Boolean,
     allowCustom: Schema.Boolean,
+    batch: Schema.optionalKey(Schema.Struct({ total: Schema.Number })),
   }),
 )
 
@@ -30,7 +31,8 @@ const threadOfRun = (options: { readonly answer: unknown }): string | null =>
 /** The open question the run parked with (`reason` is its own words), newest first; null when none matches. */
 const waitingQuestionOf = (options: { readonly answer: unknown; readonly reason: string; readonly agent: string }): WaitingQuestion | null => {
   const found = Option.getOrUndefined(Schema.decodeUnknownOption(OpenQuestions)(options.answer))?.find(each => each.question === options.reason)
-  return found === undefined
+  // A batch is answered as one form in the timeline card: this card's single-question answer would half-answer it.
+  return found === undefined || (found.batch?.total ?? 1) > 1
     ? null
     : {
         id: found.id,

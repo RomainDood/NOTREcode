@@ -59,6 +59,26 @@ const otherRequests = {
       ],
     },
   },
+  '--fake-user-input-many': {
+    method: 'item/tool/requestUserInput',
+    params: {
+      isBlocking: true,
+      questions: [
+        {
+          id: 'q1',
+          header: 'Style',
+          question: 'Trim both ends?',
+          isOther: false,
+          isSecret: false,
+          options: [
+            { label: 'both', description: 'trim()' },
+            { label: 'start', description: 'trimStart()' },
+          ],
+        },
+        { id: 'q2', header: 'Name', question: 'What name?', isOther: true, isSecret: false, options: null },
+      ],
+    },
+  },
   '--fake-elicitation': {
     method: 'mcpServer/elicitation/request',
     params: {

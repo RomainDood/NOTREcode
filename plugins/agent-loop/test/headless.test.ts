@@ -25,7 +25,7 @@ it.live(
         modelsPlugin(),
         scriptedModels({
           turns: [
-            { toolCalls: [{ name: 'questions_ask', params: { question, options: [{ label: 'SQLite' }] } }] },
+            { toolCalls: [{ name: 'questions_ask', params: { questions: [{ question, options: [{ label: 'SQLite' }] }] } }] },
             { text: ['We will use SQLite.'] },
             { text: ['Chose SQLite after asking the user'] },
           ],
@@ -131,7 +131,9 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'questions.questions',
         'questions',
         'agent-loop.view.questions.ask',
+        'agent-loop.view.ask-user-question',
         'questions.card',
+        'questions.card.ask-user-question',
         // The live work line and the running tool's row.
         'agent-loop.live-work',
         'agent-loop.running-tool',

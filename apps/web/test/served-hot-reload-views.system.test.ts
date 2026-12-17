@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium } from '@playwright/test'
-import { Effect, Schema } from 'effect'
+import { Clock, Effect, Schema } from 'effect'
 import {
   HealthEntries,
   checkoutFile,
@@ -50,8 +50,13 @@ describe('notre serve --hot: a web view edit swaps into the open page', () => {
           const openBeforeEdit = sockets.filter(socket => !socket.closed)
           const builds = (yield* served.serve.stderr).split('web build ready').length
 
+          const started = yield* Clock.currentTimeMillis
           yield* view.write(view.original.replaceAll("'All threads'", "'Every thread'"))
           yield* seen(page.getByText('Every thread').first(), 'the thread list from the rebuilt view')
+          const elapsed = (yield* Clock.currentTimeMillis) - started
+          yield* Effect.sync(() => {
+            process.stdout.write(`[hmr] --hot view swap (write to rebuilt view drawn): ${elapsed} ms\n`)
+          })
 
           assert.strictEqual(loads, 0, 'the page did not reload')
           assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => globalThis.window.__hotMarker)), 1, 'the window kept its state')

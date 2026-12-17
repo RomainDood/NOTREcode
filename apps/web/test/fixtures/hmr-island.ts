@@ -11,7 +11,7 @@ import { mountIsland } from '../../src/web/effect-ui/island.ts'
  * Only a test imports it: it is not a plugin's view, so nothing here ships in the page.
  */
 
-const Message = UiSchema.TaggedEnum({ Bumped: {} })
+const Message = UiSchema.TaggedEnum({ Bumped: {}, MenuToggled: {} })
 const Events = UiSchema.TaggedEnum({})
 
 /** The lines the island draws; the HMR test appends one, which makes this a component edit and not a reload. */
@@ -19,19 +19,26 @@ const lines: Array<string> = ['hmr island']
 
 export const HmrIsland = Html.component({
   name: 'HmrIsland',
-  model: Schema.Struct({ taps: Schema.Number }),
+  model: Schema.Struct({ taps: Schema.Number, menuOpen: Schema.Boolean }),
   message: Message,
   events: Events,
 }).make({
-  init: () => ({ taps: 0 }),
-  update: { Bumped: $ => $.set({ taps: $.model.taps + 1 }) },
+  init: () => ({ taps: 0, menuOpen: false }),
+  update: {
+    Bumped: $ => $.set({ ...$.model, taps: $.model.taps + 1 }),
+    MenuToggled: $ => $.set({ ...$.model, menuOpen: !$.model.menuOpen }),
+  },
   view: (h, model) =>
-    h.div
-      .attr('data-hmr-island', String(model.taps))
-      .children(
-        h.button.attr('type', 'button').on('click', Message.Bumped()).children('tap'),
-        h.p.attr('data-hmr-lines', String(lines.length)).children(lines.join(' · ')),
-      ),
+    h.div.attr('data-hmr-island', String(model.taps)).children(
+      h.button.attr('type', 'button').on('click', Message.Bumped()).children('tap'),
+      h.button.attr('type', 'button').attr('data-hmr-menu-toggle', '').on('click', Message.MenuToggled()).children('menu'),
+      model.menuOpen && h.div.attr('data-hmr-menu', '').children('open menu'),
+      h.p.attr('data-hmr-lines', String(lines.length)).children(lines.join(' · ')),
+      h.div
+        .attr('data-hmr-scroll', '')
+        .style({ height: '40px', overflowY: 'auto' })
+        .children(h.div.style({ height: '200px' }).children('scrollable content')),
+    ),
 })
 
 /** The island module's exports, as the page's registry expects them. */

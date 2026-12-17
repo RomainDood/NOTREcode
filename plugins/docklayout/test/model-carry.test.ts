@@ -48,6 +48,7 @@ const picker = (build: string): Body<IslandParams> => ({
           .attr('data-text', '')
           .value(model.text)
           .on('input', ({ value }) => PickerMessage.Typed({ text: value })),
+        h.div.attr('data-scroll', '').children(h.div.attr('data-scroll-content', '').children('scrollable content')),
         h.p.attr('data-state', '').children(JSON.stringify({ open: model.open, text: model.text, busy: model.busy, key: Redacted.value(model.key) })),
       ),
   }),
@@ -123,6 +124,15 @@ const typeInto = (element: Element, panel: string, text: string) =>
 const stateOf = (element: Element, panel: string, state: { readonly open: boolean; readonly text: string; readonly busy: boolean; readonly key: string }) =>
   appeared(element, within(panel, '[data-state]'), JSON.stringify(state))
 
+const eventuallyTrue = (fact: () => boolean) =>
+  Effect.promise(async () => {
+    for (let frame = 0; frame < 60; frame += 1) {
+      if (fact()) return true
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    }
+    return fact()
+  })
+
 describe('a view swapped from a new build keeps each instance’s Model', () => {
   // The --hot watch build defines it; Vitest reads it from the environment.
   beforeEach(() => void vi.stubEnv('NOTRECODE_HOT', '1'))
@@ -186,6 +196,27 @@ describe('a view swapped from a new build keeps each instance’s Model', () => 
       yield* click(element, `[data-show="${first}"]`)
       yield* appeared(element, within(first, '[data-build]'), 'second')
       yield* stateOf(element, first, { open: true, text: 'first panel', busy: false, key: '' })
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a swapped view keeps each scrolled element’s offset', () =>
+    Effect.gen(function* () {
+      const builds = { current: picker('first') }
+      const layout = Layouts.openPanel(emptyLayout, { kind: 'picker' })
+      const [panel = ''] = Object.keys(layout.panels)
+      const { registry, element } = yield* mountPickers(layout, builds)
+      const scroll = yield* appeared(element, within(panel, '[data-scroll]'))
+      scroll.scrollTop = 120
+      scroll.scrollLeft = 8
+
+      builds.current = picker('second')
+      registry.reload('picker')
+      yield* appeared(element, within(panel, '[data-build]'), 'second')
+      const kept = yield* eventuallyTrue(() => {
+        const next = element.querySelector(within(panel, '[data-scroll]'))
+        return next?.scrollTop === 120 && next.scrollLeft === 8
+      })
+      assert.isTrue(kept, 'the swapped view kept its scroll offsets')
     }).pipe(Effect.scoped),
   )
 

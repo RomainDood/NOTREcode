@@ -103,6 +103,36 @@ interface Held {
   readonly into: <B>(to: Schema.Codec<B>, fresh: B) => B | undefined
 }
 
+/** One scrolled element, by its child-index path from `<html>`: a swapped body keeps the same markup shape, not the node. */
+interface SavedScroll {
+  readonly path: ReadonlyArray<number>
+  readonly top: number
+  readonly left: number
+}
+
+const scrollRoot = (): Element | undefined => (typeof document === 'undefined' ? undefined : (document.documentElement ?? undefined))
+
+const scrollPathOf = (element: Element, root: Element): ReadonlyArray<number> | undefined => {
+  const path: Array<number> = []
+  let current: Element | null = element
+  while (current !== null && current !== root) {
+    const parent: Element | null = current.parentElement
+    if (parent === null) return undefined
+    path.unshift(Array.prototype.indexOf.call(parent.children, current))
+    current = parent
+  }
+  return current === root ? path : undefined
+}
+
+const scrollElementAt = (root: Element, path: ReadonlyArray<number>): Element | null => {
+  let current: Element | null = root
+  for (const index of path) {
+    current = current?.children[index] ?? null
+    if (current === null) return null
+  }
+  return current
+}
+
 /**
  * The Models of the bodies a layout draws, one per drawn instance (a body `key` and an `instance`). `track` makes the
  * component an instance mounts report its Model and, when it replaces another component of the same instance, start
@@ -113,10 +143,51 @@ export const makeModelCarry = (options: { readonly onRestarted: () => void }) =>
   /** The component each instance mounted last: one it replaced may still report while it ends, and is not heard. */
   const current = new Map<string, object>()
   const restarted = new Set<string>()
+  let pendingScrolls: ReadonlyArray<SavedScroll> = []
+  let scrollAttempts = 0
   const record = (at: string, held: Held) => {
     if (current.get(at) === held.component) last.set(at, held)
   }
   const instanceKey = (key: string, instance: string) => `${key}\n${instance}`
+  /** Saves the scroll offsets of every scrolled element around a swap: the new body's DOM starts those at zero. */
+  const captureScrolls = () => {
+    const root = scrollRoot()
+    if (root === undefined) return
+    const byPath = new Map(pendingScrolls.map(saved => [saved.path.join(','), saved]))
+    const capture = (element: Element) => {
+      if (element.scrollTop === 0 && element.scrollLeft === 0) return
+      const path = scrollPathOf(element, root)
+      if (path !== undefined) byPath.set(path.join(','), { path, top: element.scrollTop, left: element.scrollLeft })
+    }
+    capture(root)
+    for (const element of root.querySelectorAll('*')) capture(element)
+    pendingScrolls = [...byPath.values()]
+    scrollAttempts = 0
+  }
+  /** Restores the offsets once the swapped DOM is committed; retries a few frames while a body is still mounting. */
+  const restoreScrolls = () => {
+    if (pendingScrolls.length === 0) return
+    const root = scrollRoot()
+    if (root === undefined) {
+      pendingScrolls = []
+      return
+    }
+    scrollAttempts += 1
+    const remaining: Array<SavedScroll> = []
+    for (const saved of pendingScrolls) {
+      const element = scrollElementAt(root, saved.path)
+      if (element === null) {
+        remaining.push(saved)
+        continue
+      }
+      if (element.scrollTop !== saved.top) element.scrollTop = saved.top
+      if (element.scrollLeft !== saved.left) element.scrollLeft = saved.left
+      if (element.scrollTop !== saved.top || element.scrollLeft !== saved.left) remaining.push(saved)
+    }
+    pendingScrolls = remaining
+    if (pendingScrolls.length > 0 && scrollAttempts < 120 && typeof requestAnimationFrame === 'function') requestAnimationFrame(restoreScrolls)
+    else if (scrollAttempts >= 120) pendingScrolls = []
+  }
   return {
     /**
      * `made` is the instance's own copy (`Component.provide` makes one) of `component`, the body the registry loaded: a
@@ -142,9 +213,12 @@ export const makeModelCarry = (options: { readonly onRestarted: () => void }) =>
           const swapped = previous !== undefined && previous.component !== track.component
           const model = swapped ? previous.into(schema, first.model) : undefined
           record(at, held(model ?? first.model))
-          if (swapped && model === undefined) {
-            restarted.add(at)
-            queueMicrotask(options.onRestarted)
+          if (swapped) {
+            if (model === undefined) {
+              restarted.add(at)
+              queueMicrotask(options.onRestarted)
+            }
+            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restoreScrolls)
           }
           return model === undefined ? first : { ...first, model }
         },
@@ -161,6 +235,7 @@ export const makeModelCarry = (options: { readonly onRestarted: () => void }) =>
     restarted: (key: string, instance: string) => restarted.has(instanceKey(key, instance)),
     forget: (key: string) => {
       for (const each of restarted) if (each.startsWith(`${key}\n`)) restarted.delete(each)
+      captureScrolls()
     },
   }
 }

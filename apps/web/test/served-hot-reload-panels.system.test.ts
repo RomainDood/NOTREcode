@@ -20,7 +20,7 @@ describe('notre serve --hot: a view swap keeps each panel’s state', () => {
     // Page-side finding P1 (plans/work/true-hmr.md): a swapped view started from init, so an open menu closed and two
     // Agents panels both went back to the list.
     it.effect(
-      'a view swapped under --hot keeps each panel’s state: an open menu stays open, two Agents panels keep their own, a changed Model starts over and says so',
+      'a view swapped under --hot keeps each panel’s state: an open menu stays open, two Agents panels keep their own, scroll stays, a changed Model starts over and says so',
       () =>
         Effect.gen(function* () {
           const view = yield* checkoutFile(agentsView)
@@ -34,7 +34,7 @@ describe('notre serve --hot: a view swap keeps each panel’s state', () => {
             Effect.promise(() => chromium.launch()),
             instance => Effect.promise(() => instance.close()),
           )
-          const page = yield* Effect.promise(() => browser.newPage({ viewport: { width: 1280, height: 800 } }))
+          const page = yield* Effect.promise(() => browser.newPage({ viewport: { width: 1280, height: 600 } }))
           yield* Effect.promise(() => page.goto(served.serve.url))
           yield* seen(composer(page), 'the composer')
 
@@ -73,6 +73,24 @@ describe('notre serve --hot: a view swap keeps each panel’s state', () => {
           yield* seen(page.locator(`[data-wb-body="${first}"] #agents-panel[data-agents-view="detail"]`), 'the first panel still showing its agent')
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-wb-restarted]').count()), 0, 'nothing started over')
 
+          // A scrolled detail pane keeps its offset across a swapped view; the short viewport makes the form overflow.
+          const detail = page.locator(`[data-wb-body="${first}"] [role="region"][aria-label="Agent detail"]`)
+          const scrolled = yield* Effect.promise(() =>
+            detail.evaluate(element => {
+              element.scrollTop = 120
+              return element.scrollTop
+            }),
+          )
+          assert.isAbove(scrolled, 0, 'the agent detail scrolls before the edit')
+          yield* view.write(view.original.replace("children('Agents'),", "children('Agents, scrolled'),"))
+          yield* seen(page.locator(`[data-wb-body="${first}"] #agents-panel`).getByText('Agents, scrolled'), 'the first panel from the rebuilt scrolled view')
+          yield* eventually(
+            Effect.promise(() => detail.evaluate(element => element.scrollTop === 120)),
+            '30 seconds',
+            served.failure('the swapped detail to keep its scroll offset'),
+          )
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-wb-restarted]').count()), 0, 'nothing started over')
+
           // A field added to the Model: the state the page holds no longer decodes, so the view starts over and says so.
           yield* view.write(
             view.original
@@ -87,7 +105,7 @@ describe('notre serve --hot: a view swap keeps each panel’s state', () => {
           assert.include(yield* Effect.promise(() => notice.innerText()), 'Agents was updated and started over')
           assert.strictEqual(loads, 0, 'the page did not reload')
         }).pipe(Effect.scoped),
-      // The --hot server's first full web build, two rebuilds and one browser.
+      // The --hot server's first full web build, three rebuilds and one browser.
       420_000,
     )
   })

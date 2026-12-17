@@ -2,6 +2,7 @@ import { DevToolsVite } from '@effect/ui-devtools/node'
 import type { InlineConfig, Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
 import { ViewManifests } from './view-manifest.ts'
+import { viteHot } from './vite-hot.ts'
 import { UiSourceStamp } from '@notrecode/web-plugin/vite-ui-source'
 import { css } from '@notrecode/design/css'
 
@@ -351,7 +352,8 @@ const uiSourcesEnv = 'NOTRECODE_UI_SOURCES'
 
 /**
  * `env` is the dev server's environment: only `vite dev` can turn the islands' devtools on (`effectUiDevtools`), and
- * `buildWeb` passes none, so the production build never carries them.
+ * `buildWeb` passes none, so the production build never carries them. Component HMR is `viteHot` (`vite-hot.ts`), always
+ * on in dev and never part of a build.
  */
 /** What `@notrecode/docklayout` reads to keep a swapped view's state, `true` only in the `--hot` watch build. */
 export const hotBuildDefine = 'import.meta.env.NOTRECODE_HOT'
@@ -367,6 +369,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
     plugins: [
       narrowEffectUiBarrels(),
       ...(env[uiSourcesEnv] === '0' ? [] : [UiSourceStamp.plugin({ root: repositoryRoot })]),
+      viteHot(),
       cssExtractor(),
       stylesheetContentHash(),
       preloadBootChunks(),

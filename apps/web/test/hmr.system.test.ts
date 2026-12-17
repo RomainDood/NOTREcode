@@ -1,14 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem } from 'effect'
+import { Clock, Effect, FileSystem } from 'effect'
 import { composerValue, fill, openSession, platform, press, seeText, seeVisible } from '@notrecode/web-testing'
 
 /**
- * Hot reload with state kept (plans/17 W1, `apps/web/README.md` Open 1): with `NOTRECODE_EFFECT_UI_DEVTOOLS=1` the dev
- * server's Effect UI devtools plugin adds HMR handlers for component exports, so editing a component redraws the mounted
- * instance in place, edit after edit. The page keeps the thread it selected, the draft in the composer, a value on the
- * window and the island's own model; nothing navigates. The default dev server has no such plugin, which is why this
- * test passes the env: without it Vite full-reloads the page and every one of those is gone.
+ * Hot reload with state kept by default in dev (`apps/web/src/vite-hot.ts`): no devtools flag is set, and editing a
+ * component redraws the mounted instance in place, edit after edit. The page keeps the thread it selected, the draft in
+ * the composer, the open menu, the scrolled element, a value on the window and the island's own model; nothing navigates.
+ * The dev swap time (file write to drawn line) is printed for the change's measurement, not asserted: speed claims live
+ * in `verification/bench`.
  */
 declare global {
   interface Window {
@@ -34,6 +34,14 @@ const taps = (page: Page) => Effect.promise(() => page.locator('#hmr-island [dat
 const seeDrawn = (page: Page, text: string) =>
   Effect.promise(() => page.locator('[data-hmr-lines]', { hasText: text }).waitFor({ state: 'visible', timeout: 20_000 }))
 
+/** The island's scroll offset: what the swap must keep when the DOM stays mounted. */
+const scrollOf = (page: Page) => Effect.promise(() => page.locator('[data-hmr-scroll]').evaluate(element => element.scrollTop))
+
+const printSwapTime = (label: string, ms: number) =>
+  Effect.sync(() => {
+    process.stdout.write(`[hmr] ${label}: ${ms} ms\n`)
+  })
+
 describe('hot reload keeps the page’s state', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -45,11 +53,7 @@ describe('hot reload keeps the page’s state', () => {
           // A test that fails mid-run must still leave the repository as it found it.
           yield* Effect.addFinalizer(() => fs.writeFileString(fixture, source).pipe(Effect.orDie))
 
-          // `VITEST` unset: `@effect/ui-devtools`' Vite plugin refuses to apply when the marker is in the environment
-          // (it must not run inside a Vitest process), and this dev entry is a real `pnpm run dev` process, not a test.
-          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), {
-            env: { NOTRECODE_EFFECT_UI_DEVTOOLS: '1', VITEST: undefined },
-          })
+          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
           const page = yield* open({ name: 'desktop', width: 1280, height: 800 })
 
           // A thread to come back to: sending the message opens it, and its draft is what the edit must keep.
@@ -74,6 +78,9 @@ describe('hot reload keeps the page’s state', () => {
           yield* Effect.promise(() => page.getByRole('button', { name: 'tap', exact: true }).click())
           yield* Effect.promise(() => page.getByRole('button', { name: 'tap', exact: true }).click())
           yield* seeVisible(page, '[data-hmr-island="2"]')
+          yield* Effect.promise(() => page.getByRole('button', { name: 'menu', exact: true }).click())
+          yield* seeVisible(page, '[data-hmr-menu]')
+          yield* Effect.promise(() => page.locator('[data-hmr-scroll]').evaluate(element => void (element.scrollTop = 120)))
           yield* Effect.promise(() =>
             page.evaluate(() => {
               window.__hmrMarker = 1
@@ -81,10 +88,14 @@ describe('hot reload keeps the page’s state', () => {
           )
 
           // The edit: one appended line, which the island draws as a second line.
+          let started = yield* Clock.currentTimeMillis
           yield* fs.writeFileString(fixture, source + appended)
           yield* seeDrawn(page, edited)
+          yield* printSwapTime('dev swap 1 (write to drawn line)', (yield* Clock.currentTimeMillis) - started)
 
           assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => window.__hmrMarker)), 1, 'the window kept its marker')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-hmr-menu]').count()), 1, 'the open menu stayed open')
+          assert.strictEqual(yield* scrollOf(page), 120, 'the scrolled element kept its offset')
           assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), 'keep this draft', 'the composer kept its draft')
           assert.strictEqual(yield* taps(page), '2', 'the island kept its model')
           assert.strictEqual(
@@ -99,8 +110,10 @@ describe('hot reload keeps the page’s state', () => {
           // new line on a fresh one, with its taps back at 0.
           yield* Effect.promise(() => page.getByRole('button', { name: 'tap', exact: true }).click())
           yield* seeVisible(page, '[data-hmr-island="3"]')
+          started = yield* Clock.currentTimeMillis
           yield* fs.writeFileString(fixture, source + appended + appendedAgain)
           yield* seeDrawn(page, editedAgain)
+          yield* printSwapTime('dev swap 2 (write to drawn line)', (yield* Clock.currentTimeMillis) - started)
 
           assert.strictEqual(
             yield* Effect.promise(() => page.locator('[data-hmr-lines]').getAttribute('data-hmr-lines')),
@@ -109,6 +122,8 @@ describe('hot reload keeps the page’s state', () => {
           )
           assert.strictEqual(yield* taps(page), '3', 'the island kept the tap the first swap’s model allowed')
           assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => window.__hmrMarker)), 1, 'the window kept its marker')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-hmr-menu]').count()), 1, 'the open menu stayed open')
+          assert.strictEqual(yield* scrollOf(page), 120, 'the scrolled element kept its offset')
           assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), 'keep this draft', 'the composer kept its draft')
           assert.strictEqual(yield* Effect.sync(() => page.url()), url, 'the page kept its URL')
           assert.deepStrictEqual(navigations, [], 'neither edit navigated: both were hot swaps')

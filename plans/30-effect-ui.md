@@ -138,8 +138,10 @@ Risks:
    warmed; if pkg.pr.new disappears, vendor the tarballs (MIT).
 3. Two runtimes in one page during coexistence — islands are separate Effect UI roots: no shared Model, events cross by
    callback; keep islands leaf-level.
-4. HMR: Foldkit's Vite plugin preserves Model; Effect UI's equivalent is `DevToolsVite` in `@effect/ui-devtools`
-   (unproven here; the HMR budget in [03-harness.md](03-harness.md) is about server plugins, unaffected).
+4. HMR: our `viteHot` plugin (`apps/web/src/vite-hot.ts`) adds Vite's partial accept and the component accept footer by
+   default in dev, using Effect UI's `hotOn` swap and state snapshot; `notre serve --hot` swaps rebuilt views and carries
+   each instance's Model and scroll (`plugins/docklayout/src/ui/model-carry.ts`). The HMR budget in
+   [03-harness.md](03-harness.md) is about server plugins, unaffected.
 5. `Story` end checks are stricter: every Command/event must be acknowledged, so tests are longer but catch more.
 
 ## 3. Chunks

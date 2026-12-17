@@ -22,7 +22,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 6. ✓ Plugins are written in typed functional TypeScript, with the effect system exposed directly.
 7. ✓ Server plugins hot-reload without downtime. Work already running keeps the behavior it started with.
 8. ✓ Every plugin version is kept. A version that misbehaves after an update is reverted automatically, and any earlier version can be restored, also after a restart.
-9. ◐ Web UI plugin code hot-reloads and keeps UI state and connections. An edit is not re-tested yet. missing: an edit is not re-tested yet; the new version is served with UI state and connections kept.
+9. ✓ Web UI plugin code hot-reloads by default in dev and under `notre serve --hot`, keeping its UI state and connections: editing an island or component swaps it in place or restores its Model, open menus, drafts and scroll after the update, and a swapped view keeps each panel's own state and scroll.
 10. ✓ Add, install, configure, enable, disable, update and remove a plugin from the CLI, the web UI, an agent, MCP or by editing files. Each path shows what changed.
 11. ✓ Plugins install from a directory, a git URL or npm, recorded in a lockfile with the permissions they were granted.
 12. ✓ Packs: one installable bundle of plugins, settings, agents, skills, automations, MCP servers and prompts. A pack is previewed, updated and removed item by item.

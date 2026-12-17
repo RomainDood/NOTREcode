@@ -190,43 +190,43 @@ interface WorkRead {
 }
 
 /** One thread's running things from the operations that own them; a plugin that is off answers nothing, never an error. */
-const readWork = (client: KernelClient['Service'], input: WorkRead) =>
-  Effect.gen(function* () {
-    if (input.threadId === '') return { items: [], now: 0 }
-    const now = yield* Clock.currentTimeMillis
-    const call = <A>(operation: string, payload: Schema.Json, decode: (value: Schema.Json) => Option.Option<A>) =>
-      client.invokeById(operation, payload, { readOnly: true }).pipe(
-        Effect.map(raw => RunningWork.decoded(decode(raw))),
-        Effect.orElseSucceed(() => null),
-      )
-    const [processes, host, subagents, background, runs] = yield* Effect.all(
-      [
-        call('processes.list', { thread: input.threadId }, RunningWork.decodeProcesses).pipe(Effect.map(value => value ?? [])),
-        call('host.processes', { scope: 'notrecode', query: input.threadId, limit: 200 }, RunningWork.decodeHostProcesses).pipe(
-          Effect.map(value => value?.processes ?? []),
-        ),
-        call('delegation.threadSubagents', { threadId: input.threadId }, RunningWork.decodeSubagents).pipe(Effect.map(value => value?.rows ?? [])),
-        call('delegation.threadBackgroundJobs', { threadId: input.threadId }, RunningWork.decodeBackgroundJobs).pipe(Effect.map(value => value?.rows ?? [])),
-        call('runs.list', { threadId: input.threadId, states: activeRunStates, limit: 50 }, RunningWork.decodeRuns).pipe(Effect.map(value => value ?? [])),
-      ],
-      { concurrency: 'unbounded' },
+const readWork = Effect.fn('running work read')(function* (client: KernelClient['Service'], input: WorkRead) {
+  if (input.threadId === '') return { items: [], now: 0 }
+  const now = yield* Clock.currentTimeMillis
+  const call = <A>(operation: string, payload: Schema.Json, decode: (value: Schema.Json) => Option.Option<A>) =>
+    client.invokeById(operation, payload, { readOnly: true }).pipe(
+      Effect.map(raw => RunningWork.decoded(decode(raw))),
+      Effect.orElseSucceed(() => null),
     )
-    return {
-      items: RunningWork.of({
-        threadId: input.threadId,
-        runId: input.runId,
-        since: input.since,
-        now,
-        surface: input.surface,
-        processes,
-        hostProcesses: host,
-        subagents,
-        backgroundJobs: background,
-        runs,
-      }),
+  const [processes, host, subagents, background, runs] = yield* Effect.all(
+    [
+      call('processes.list', { thread: input.threadId }, RunningWork.decodeProcesses).pipe(Effect.map(value => value ?? [])),
+      call('host.processes', { scope: 'notrecode', query: input.threadId, limit: 200 }, RunningWork.decodeHostProcesses).pipe(
+        Effect.map(value => value?.processes ?? []),
+      ),
+      call('delegation.threadSubagents', { threadId: input.threadId }, RunningWork.decodeSubagents).pipe(Effect.map(value => value?.rows ?? [])),
+      call('delegation.threadBackgroundJobs', { threadId: input.threadId }, RunningWork.decodeBackgroundJobs).pipe(Effect.map(value => value?.rows ?? [])),
+      call('runs.list', { threadId: input.threadId, states: activeRunStates, limit: 50 }, RunningWork.decodeRuns).pipe(Effect.map(value => value ?? [])),
+    ],
+    { concurrency: 'unbounded' },
+  )
+
+  return {
+    items: RunningWork.of({
+      threadId: input.threadId,
+      runId: input.runId,
+      since: input.since,
       now,
-    }
-  })
+      surface: input.surface,
+      processes,
+      hostProcesses: host,
+      subagents,
+      backgroundJobs: background,
+      runs,
+    }),
+    now,
+  }
+})
 
 const workWatch = ([threadId, runId, since, mode]: readonly [string, string, string, string]) => {
   const parsed = Number(since)
@@ -471,13 +471,12 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .on('click', LiveWorkMessage.PressedRuns())
           .children(h.span.class(stackRow.openWords).children('Open in Runs'), h.span.class(stackIcons.external).attr('aria-hidden', 'true')),
       ),
-      model.work.length === 0
-        ? null
-        : h.div
-            .key('working-work')
-            .class(workStyles.line)
-            .attr('data-part', 'working-work')
-            .children(workRow(h, model, false)),
+      model.work.length > 0 &&
+        h.div
+          .key('working-work')
+          .class(workStyles.line)
+          .attr('data-part', 'working-work')
+          .children(workRow(h, model, false)),
       model.working &&
         h.ol
           .class(working.steps)

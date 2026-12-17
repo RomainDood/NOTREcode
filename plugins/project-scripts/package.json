@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@effect/ui": "catalog:",
-    "@effect/ui-kit": "catalog:",
     "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/processes": "workspace:*",

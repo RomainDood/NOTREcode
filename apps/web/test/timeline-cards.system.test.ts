@@ -155,14 +155,18 @@ const questionScript = JSON.stringify(
         {
           name: 'questions_ask',
           params: {
-            question: asked,
-            options: [
-              { label: 'Staging', description: 'Ship to the staging cluster first' },
-              { label: 'Production', description: 'Ship straight to production' },
+            questions: [
+              {
+                question: asked,
+                options: [
+                  { label: 'Staging', description: 'Ship to the staging cluster first' },
+                  { label: 'Production', description: 'Ship straight to production' },
+                ],
+                multiSelect: true,
+                allowCustom: true,
+                preview,
+              },
             ],
-            multiSelect: true,
-            allowCustom: true,
-            preview,
           },
         },
       ],

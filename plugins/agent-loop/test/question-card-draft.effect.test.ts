@@ -31,7 +31,7 @@ const question = (over: Partial<Question> = {}): Question => ({
 
 const loaded = (value: Question) =>
   Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
-    s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ question: value })),
+    s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [value] })),
   )
 
 describe('the question card draft', () => {
@@ -54,7 +54,7 @@ describe('the question card draft', () => {
         .resolve(
           AnswerQuestion,
           QuestionCardMessage.Loaded({
-            question: question({ status: 'answered', answer: { selected: ['Yes'], custom: 'next week', by: 'person:alice', at: 1_796_490_060_000 } }),
+            questions: [question({ status: 'answered', answer: { selected: ['Yes'], custom: 'next week', by: 'person:alice', at: 1_796_490_060_000 } })],
           }),
         )
       assert.isNull(globalThis.localStorage.getItem('notrecode.question-card.draft.q-1'), 'sending the answer clears the saved draft')

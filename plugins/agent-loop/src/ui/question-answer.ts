@@ -24,7 +24,7 @@ export interface AnswerDraft {
   readonly custom: string
 }
 
-interface FormOptions<M> {
+interface BodyOptions<M> {
   /** What the form's data attributes name: a panel row id, or the question id on the card. */
   readonly id: string
   readonly options: ReadonlyArray<AnswerOption>
@@ -37,6 +37,18 @@ interface FormOptions<M> {
   readonly onChoice: (label: string) => M
   readonly onTyped: (text: string) => M
   readonly onUseReply: (messageId: string) => M
+}
+
+interface FormOptions<M> extends BodyOptions<M> {
+  readonly answer: M
+  readonly skip: M
+}
+
+interface ActionsOptions<M> {
+  readonly id: string
+  readonly busy: boolean
+  readonly canAnswer: boolean
+  readonly answerLabel: string
   readonly answer: M
   readonly skip: M
 }
@@ -241,86 +253,108 @@ export class QuestionAnswer {
       .attr('data-choice-preview', options.choice ? '' : undefined)
       .class(styles.preview)
 
-  static readonly form = <M>(h: Html.H<M>, options: FormOptions<M>) => {
-    const ready = !options.busy && QuestionAnswer.ready(options.draft)
-    return h.div
+  /** The choices, proposal and own-answer field of one question, without the Answer and Skip row. */
+  /** The choices, proposal and own-answer field of one question, in order. */
+  static readonly body = <M>(h: Html.H<M>, options: BodyOptions<M>) => [
+    h.div
+      .class(styles.choices)
+      .attr('role', 'group')
+      .attr('aria-label', 'Choices')
+      .children(
+        ...options.options.flatMap(option => {
+          const pressed = options.draft.selected.includes(option.label)
+          return [
+            h.button
+              .key(option.label)
+              .attr('type', 'button')
+              .attr('aria-pressed', pressed ? 'true' : 'false')
+              .attr('data-question-choice', option.label)
+              .class(styles.choice)
+              .on('click', () => options.onChoice(option.label))
+              .children(
+                h.span
+                  .class(styles.dot)
+                  .attr('data-multi', options.multiSelect ? 'true' : 'false')
+                  .attr('data-on', pressed ? 'true' : 'false')
+                  .attr('aria-hidden', 'true'),
+                h.span
+                  .class(styles.body)
+                  .children(
+                    h.span.class(styles.label).children(option.label),
+                    ...(option.description === null ? [] : [h.span.class(styles.note).children(option.description)]),
+                  ),
+              ),
+            ...(option.preview === null
+              ? []
+              : [QuestionAnswer.preview(h, { html: option.preview, label: `Preview: ${option.label}`, choice: true }).key(`preview:${option.label}`)]),
+          ]
+        }),
+      ),
+    options.proposal !== null &&
+      h.div.class(styles.proposal).children(
+        h.p.class(styles.proposalText).children(options.proposal.text),
+        h.button
+          .attr('type', 'button')
+          .class(styles.primary)
+          .attr('disabled', options.busy ? '' : undefined)
+          .attr('data-question-use-reply', options.proposal.messageId)
+          .on('click', () => options.onUseReply(options.proposal?.messageId ?? ''))
+          .children('Use this reply'),
+      ),
+    ...(options.allowCustom
+      ? [
+          h.textarea
+            .attr('aria-label', 'Your answer')
+            .attr('rows', '2')
+            .attr('placeholder', options.options.length === 0 ? 'Your answer' : 'Or type your own answer')
+            .class(styles.input)
+            .value(options.draft.custom)
+            .on('input', ({ value }) => options.onTyped(value)),
+        ]
+      : []),
+  ]
+
+  /** The choices, proposal and own-answer field of one question, without the Answer and Skip row. */
+  static readonly fields = <M>(h: Html.H<M>, options: BodyOptions<M>) =>
+    h.div
+      .class(styles.area)
+      .attr('data-question-answer', options.id)
+      .children(...QuestionAnswer.body(h, options))
+
+  /** The Answer and Skip row of one question's form. */
+  static readonly actions = <M>(h: Html.H<M>, options: ActionsOptions<M>) =>
+    h.div.class(styles.actions).children(
+      h.button
+        .attr('type', 'button')
+        .class(styles.primary)
+        .attr('disabled', !options.busy && options.canAnswer ? undefined : '')
+        .attr('data-question-submit', options.id)
+        .on('click', () => options.answer)
+        .children(options.busy ? 'Sending…' : options.answerLabel),
+      h.button
+        .attr('type', 'button')
+        .attr('data-question-skip', options.id)
+        .attr('disabled', options.busy ? '' : undefined)
+        .class(styles.action)
+        .on('click', () => options.skip)
+        .children('Skip'),
+    )
+
+  static readonly form = <M>(h: Html.H<M>, options: FormOptions<M>) =>
+    h.div
       .class(styles.area)
       .attr('data-question-answer', options.id)
       .children(
-        h.div
-          .class(styles.choices)
-          .attr('role', 'group')
-          .attr('aria-label', 'Choices')
-          .children(
-            ...options.options.flatMap(option => {
-              const pressed = options.draft.selected.includes(option.label)
-              return [
-                h.button
-                  .key(option.label)
-                  .attr('type', 'button')
-                  .attr('aria-pressed', pressed ? 'true' : 'false')
-                  .attr('data-question-choice', option.label)
-                  .class(styles.choice)
-                  .on('click', () => options.onChoice(option.label))
-                  .children(
-                    h.span
-                      .class(styles.dot)
-                      .attr('data-multi', options.multiSelect ? 'true' : 'false')
-                      .attr('data-on', pressed ? 'true' : 'false')
-                      .attr('aria-hidden', 'true'),
-                    h.span
-                      .class(styles.body)
-                      .children(
-                        h.span.class(styles.label).children(option.label),
-                        ...(option.description === null ? [] : [h.span.class(styles.note).children(option.description)]),
-                      ),
-                  ),
-                ...(option.preview === null
-                  ? []
-                  : [QuestionAnswer.preview(h, { html: option.preview, label: `Preview: ${option.label}`, choice: true }).key(`preview:${option.label}`)]),
-              ]
-            }),
-          ),
-        options.proposal !== null &&
-          h.div.class(styles.proposal).children(
-            h.p.class(styles.proposalText).children(options.proposal.text),
-            h.button
-              .attr('type', 'button')
-              .class(styles.primary)
-              .attr('disabled', options.busy ? '' : undefined)
-              .attr('data-question-use-reply', options.proposal.messageId)
-              .on('click', () => options.onUseReply(options.proposal?.messageId ?? ''))
-              .children('Use this reply'),
-          ),
-        ...(options.allowCustom
-          ? [
-              h.textarea
-                .attr('aria-label', 'Your answer')
-                .attr('rows', '2')
-                .attr('placeholder', options.options.length === 0 ? 'Your answer' : 'Or type your own answer')
-                .class(styles.input)
-                .value(options.draft.custom)
-                .on('input', ({ value }) => options.onTyped(value)),
-            ]
-          : []),
-        h.div.class(styles.actions).children(
-          h.button
-            .attr('type', 'button')
-            .class(styles.primary)
-            .attr('disabled', ready ? undefined : '')
-            .attr('data-question-submit', options.id)
-            .on('click', () => options.answer)
-            .children(options.busy ? 'Sending…' : 'Answer'),
-          h.button
-            .attr('type', 'button')
-            .attr('data-question-skip', options.id)
-            .attr('disabled', options.busy ? '' : undefined)
-            .class(styles.action)
-            .on('click', () => options.skip)
-            .children('Skip'),
-        ),
+        ...QuestionAnswer.body(h, options),
+        QuestionAnswer.actions(h, {
+          id: options.id,
+          busy: options.busy,
+          canAnswer: QuestionAnswer.ready(options.draft),
+          answerLabel: 'Answer',
+          answer: options.answer,
+          skip: options.skip,
+        }),
       )
-  }
 
   /** The quiet outlined button the composer's Skip wears, for a view's other secondary actions. */
   static readonly actionClass = styles.action

@@ -6,7 +6,14 @@ import { Effect } from 'effect'
 import type { Question } from '../src/question-contracts.ts'
 import { questionTimelineCard } from '../src/ui-metadata.ts'
 import { QuestionAnswer } from '../src/ui/question-answer.ts'
-import questionCardIsland, { AnswerQuestion, QuestionCard, QuestionCardMessage, QuestionCardNoDeps, ReadQuestion } from '../src/ui/question-card.ts'
+import questionCardIsland, {
+  AnswerQuestion,
+  AnswerQuestions,
+  QuestionCard,
+  QuestionCardMessage,
+  QuestionCardNoDeps,
+  ReadQuestion,
+} from '../src/ui/question-card.ts'
 
 /**
  * The card under a `questions.ask` tool row (`timeline.card:questions.ask`): it reads its question by call id and answers
@@ -38,7 +45,12 @@ const answered = question({ status: 'answered', answer: { selected: ['Yes'], cus
 
 const loaded = (value: Question) =>
   Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
-    s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ question: value })),
+    s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [value] })),
+  )
+
+const loadedMany = (values: ReadonlyArray<Question>) =>
+  Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
+    s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [...values] })),
   )
 
 describe('the question card', () => {
@@ -57,7 +69,7 @@ describe('the question card', () => {
       s.expect(Locator.attr('data-question', 'loading'))
         .toExist()
         .expectHas(ReadQuestion.make())
-        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ question: question() }))
+        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question()] }))
         .expect(Locator.attr('data-question', 'open'))
         .toExist()
         .expect(Locator.attr('data-question-submit', 'q-1'))
@@ -80,7 +92,7 @@ describe('the question card', () => {
         .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: ['Yes'], custom: '' } }))
         .expect(Locator.attr('data-question-submit', 'q-1'))
         .toHaveText('Sending…')
-        .resolve(AnswerQuestion, QuestionCardMessage.Loaded({ question: answered }))
+        .resolve(AnswerQuestion, QuestionCardMessage.Loaded({ questions: [answered] }))
         .expect(Locator.attr('data-answer'))
         .toHaveText('Answered: Yes')
         .expect(Locator.attr('data-question-answer'))
@@ -113,7 +125,7 @@ describe('the question card', () => {
         .resolve(
           AnswerQuestion,
           QuestionCardMessage.Loaded({
-            question: question({ status: 'answered', answer: { selected: ['No'], custom: 'after the review', by: 'person:alice', at: 1_796_490_060_000 } }),
+            questions: [question({ status: 'answered', answer: { selected: ['No'], custom: 'after the review', by: 'person:alice', at: 1_796_490_060_000 } })],
           }),
         )
         .expect(Locator.attr('data-answer'))
@@ -138,6 +150,123 @@ describe('the question card', () => {
       assert.deepStrictEqual(first.pending, [], 'the first card sent nothing')
       second.resolve(AnswerQuestion, QuestionCardMessage.Failed({ error: 'The question was already answered. Reload the thread.' }))
       first.expect(Locator.attr('role', 'alert')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a batch of questions is one form with a pager, and Submit answers every question in one go', () =>
+    Effect.gen(function* () {
+      const first = question({
+        id: 'q-1',
+        header: 'Database',
+        question: 'Which database?',
+        options: [{ label: 'SQLite' }, { label: 'Postgres' }],
+        allowCustom: false,
+      })
+      const second = question({
+        id: 'q-2',
+        header: 'Runtime',
+        question: 'Which runtimes?',
+        options: [{ label: 'Node' }, { label: 'Bun' }],
+        multiSelect: true,
+        allowCustom: false,
+        batch: { id: 'q-1', index: 1, total: 2 },
+      })
+      const s = yield* loadedMany([first, second])
+      s.expect(Locator.attr('data-question-batch'))
+        .toExist()
+        .expect(Locator.attr('data-question-progress'))
+        .toHaveText('1 / 2')
+        .expect(Locator.attr('data-question-header'))
+        .toHaveText('Database')
+        .expect(Locator.attr('data-question-next', 'q-1'))
+        .toHaveAttribute('disabled', '')
+        .expect(Locator.attr('data-question-submit'))
+        .toBeAbsent()
+        .click(Locator.attr('data-question-choice', 'SQLite'))
+        .expect(Locator.attr('data-question-next', 'q-1'))
+        .toHaveAttribute('disabled', false)
+        .click(Locator.attr('data-question-next', 'q-1'))
+        .expect(Locator.attr('data-question-progress'))
+        .toHaveText('2 / 2')
+        .expect(Locator.attr('data-question-header'))
+        .toHaveText('Runtime')
+        .expect(Locator.attr('data-question-submit', 'q-2'))
+        .toHaveAttribute('disabled', '')
+        .click(Locator.attr('data-question-choice', 'Node'))
+        .click(Locator.attr('data-question-choice', 'Bun'))
+        .expect(Locator.attr('data-question-submit', 'q-2'))
+        .toHaveAttribute('disabled', false)
+        .click(Locator.attr('data-question-submit', 'q-2'))
+        .expectHas(
+          AnswerQuestions.make({
+            entries: [
+              { id: 'q-1', draft: { selected: ['SQLite'], custom: '' }, skip: false },
+              { id: 'q-2', draft: { selected: ['Node', 'Bun'], custom: '' }, skip: false },
+            ],
+          }),
+        )
+        .resolve(
+          AnswerQuestions,
+          QuestionCardMessage.Loaded({
+            questions: [
+              { ...first, status: 'answered', answer: { selected: ['SQLite'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } },
+              { ...second, status: 'answered', answer: { selected: ['Node', 'Bun'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } },
+            ],
+          }),
+        )
+        .expect(Locator.attr('data-question-answer'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-answer'))
+        .toExist()
+        .expect(Locator.attr('data-question-settled', 'q-1'))
+        .toHaveText('Database — Answered: SQLite')
+        .expect(Locator.attr('data-question-settled', 'q-2'))
+        .toHaveText('Runtime — Answered: Node, Bun')
+    }),
+  )
+
+  it.effect('scene: Skip marks the current batch question skipped and Submit sends the skips with the answers', () =>
+    Effect.gen(function* () {
+      const first = question({ id: 'q-1', question: 'Ship today?', options: [{ label: 'Yes' }], allowCustom: false })
+      const second = question({
+        id: 'q-2',
+        question: 'Tag the release?',
+        options: [{ label: 'Yes' }],
+        batch: { id: 'q-1', index: 1, total: 2 },
+      })
+      const s = yield* loadedMany([first, second])
+      s.expect(Locator.attr('data-question-progress'))
+        .toHaveText('1 / 2')
+        .click(Locator.attr('data-question-skip', 'q-1'))
+        .expect(Locator.attr('data-question-progress'))
+        .toHaveText('2 / 2')
+        .type(Locator.attr('aria-label', 'Your answer'), 'next week')
+        .click(Locator.attr('data-question-submit', 'q-2'))
+        .expectHas(
+          AnswerQuestions.make({
+            entries: [
+              { id: 'q-1', draft: { selected: [], custom: '' }, skip: true },
+              { id: 'q-2', draft: { selected: [], custom: 'next week' }, skip: false },
+            ],
+          }),
+        )
+        .resolve(
+          AnswerQuestions,
+          QuestionCardMessage.Loaded({
+            questions: [
+              { ...first, status: 'skipped', answer: { selected: [], custom: null, by: 'person:alice', at: 1_796_490_060_000 } },
+              {
+                ...second,
+                status: 'answered',
+                answer: { selected: [], custom: 'next week', by: 'person:alice', at: 1_796_490_060_000 },
+              },
+            ],
+          }),
+        )
+        .expect(Locator.attr('data-question-settled', 'q-1'))
+        .toHaveText('Ship today? — Skipped')
+        .expect(Locator.attr('data-question-settled', 'q-2'))
+        .toHaveText('Tag the release? — Answered: “next week”')
     }),
   )
 

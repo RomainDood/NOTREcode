@@ -23,7 +23,7 @@ describe('the agent loop timeline scenes', () => {
     )
     const decoders = new Map(
       Object.entries({
-        'questions.get': Schema.decodeUnknownSync(Question),
+        'questions.batch': Schema.decodeUnknownSync(Schema.Array(Question)),
         'turns.summary': Schema.decodeUnknownSync(turnsSummary.output),
         'turns.timing': Schema.decodeUnknownSync(turnsTiming.output),
       }),

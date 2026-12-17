@@ -28,12 +28,16 @@ const script = JSON.stringify([
       {
         name: 'questions_ask',
         params: {
-          question: asked,
-          options: [
-            { label: 'Yes', preview: '<p id="v">Ship it</p>' },
-            { label: 'No', preview: '<p>Wait for the review</p>' },
+          questions: [
+            {
+              question: asked,
+              options: [
+                { label: 'Yes', preview: '<p id="v">Ship it</p>' },
+                { label: 'No', preview: '<p>Wait for the review</p>' },
+              ],
+              allowCustom: true,
+            },
           ],
-          allowCustom: true,
         },
       },
     ],

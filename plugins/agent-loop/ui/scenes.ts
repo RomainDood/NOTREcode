@@ -57,7 +57,7 @@ const turn: TurnSummary = {
 
 const timing: ToolTiming = { callId: 'c-1', runId: 'r-1', tool: 'shell_run', step: 1, startedAt: at, endedAt: at + 1_200, durationMs: 1_200, isError: false }
 
-const question = (output: Question) => ({ operation: 'questions.get', reply: { ok: true as const, output } })
+const question = (output: Question) => ({ operation: 'questions.batch', reply: { ok: true as const, output: [output] } })
 const summary = (turns: ReadonlyArray<TurnSummary>) => ({ operation: 'turns.summary', reply: { ok: true as const, output: { turns } } })
 const timings = (calls: ReadonlyArray<ToolTiming>) => ({ operation: 'turns.timing', reply: { ok: true as const, output: { calls } } })
 
@@ -70,7 +70,7 @@ export default defineScenes({
       label: 'The question could not be read',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [{ operation: 'questions.get', reply: { ok: false, error: 'QuestionNotFound: no question for this call' } }],
+      fixtures: [{ operation: 'questions.batch', reply: { ok: false, error: 'QuestionNotFound: no question for this call' } }],
     },
     {
       id: 'agent-loop-question-card-populated',

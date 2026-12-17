@@ -48,28 +48,38 @@ runner disposes the old module before importing the new one and must never own t
 The reloader itself, the input decoders and the terminal enter and exit are never swapped. Keep timers and listeners in
 the runtime's scope, not at module scope: a module-level one leaks once per swap.
 
-## Built-in plugins under `notre serve --hot`
+## Built-in plugins under `notre serve`
 
-From a source checkout, `notre serve --hot` also reloads NOTREcode's own plugins: every built-in package's `src/` is watched
-(`packages/runtime/src/hot-plugins.ts`), and the server answers only once the watchers are live. A save imports that
+From a source checkout, `notre serve` reloads NOTREcode's own plugins by default: every built-in package's `src/` is
+watched (`packages/runtime/src/hot-plugins.ts`), and the server answers only once the watchers are live. `--no-hot` turns
+it off (a bundle or a compiled release has no sources to watch and starts with it off). Directories are watched
+non-recursively (`watchTree`), so an editor's atomic save (write a temporary file, rename it over the source) keeps
+firing events on Linux, where Node's recursive `fs.watch` goes blind after the first rename. A save imports that
 package's entry afresh through Vite's module runner with every bare import left to Node, so the new module shares the
 server's kernel and Effect; each plugin it makes is versioned `<version>+hot.<content hash>`, `loadPlugin` answers the new
 module, and the configuration is applied again with `strict`. The pid, every connection and every run stay; a turn in
 flight finishes on the generation it pinned. An edit that does not import, or whose setup fails, keeps the version that
 serves and shows in `notre health list` (`hot:<package>`, with the file to fix); the next save that loads answers it.
 
-The web UI follows under the same flag (`apps/cli/src/hot-web.ts`): a child runs the production web build in watch mode
+The web UI follows under the same setting (`apps/cli/src/hot-web.ts`): a child runs the production web build in watch mode
 into the directory the server serves (`NOTRECODE_WEB_DIST`, else `apps/web/dist`), keeping old chunks; each completed
 build refreshes the kernel generation, the web-app re-reads its assets, and an open page that sees a generation after its
 first checks the served build and swaps the views that changed in place (`build-swap.ts`), or offers Reload to update
 when the shell changed. A file under `src/` that a package's server code never imports (a view) reloads no server code:
-`--hot` follows each package's relative import graph from its entry.
+the watcher follows each package's relative import graph from its entry.
 
-Only a new process can serve a core edit: under `--hot`, a save in a package that is not a built-in plugin (`packages/kernel`,
-`packages/runtime`, …), in `apps/cli/src`, or of `pnpm-lock.yaml` runs the takeover `notre serve --restart` runs. A successor
-on the new code (`--hot` too) boots, takes the address over, and the old server finishes its runs and exits; a
+Only a new process can serve a core edit: with hot reload on, a save in a package that is not a built-in plugin
+(`packages/kernel`, `packages/runtime`, …), in `apps/cli/src`, or of `pnpm-lock.yaml` runs the takeover `notre serve
+--restart` runs. A successor on the new code (with the same `--hot` or `--no-hot` choice) boots, takes the address over,
+and the old server stops accepting: external CLI turns move to their keepers, every other run finishes the step it is in
+(stopping at its next step boundary, or interrupted at the drain cap) and the successor resumes it from the journal; a
 successor that dies hands the address back. Open pages reconnect without a reload, and the handed-off server stops its
 web build watcher.
+
+Most edits therefore need no restart: plugin and web edits reload in place, and core edits hand over without dropping a
+connection. `notre serve --restart`, the web Update panel's restart and `serve.restart` remain for a wedged server, a new
+build, or an installation running a bundle. A remote or fleet server started with `notre serve --profile <name>` follows
+the same default and keeps its explicit `--hot`/`--no-hot` through its successor.
 
 ## Multi-file local plugins
 

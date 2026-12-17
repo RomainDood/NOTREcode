@@ -95,9 +95,9 @@ A plan rewritten after its first snapshot carries its date in the file name (`<n
 
 ## 2026-12-08 — true HMR (r93)
 
-| Plan                    | Status                        | What this file decides or records                                                                                                            |
-| ----------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| [true-hmr](true-hmr.md) | Built on `l-r93-hmr`, landing | `notre serve --hot`: a built-in or web view edit swaps in the running server and the open page; a core edit hands over through the takeover. |
+| Plan                    | Status                                         | What this file decides or records                                                                                                                           |
+| ----------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [true-hmr](true-hmr.md) | S7 landed: hot by default on a source checkout | `notre serve`: a built-in or web view edit swaps in the running server and the open page; a core edit hands over through the takeover; `--no-hot` opts out. |
 
 ## 2026-12-06 — blind review: composability, themes, portability, solo and team
 

@@ -20,7 +20,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 4. ✓ An operation nobody extends costs about one lookup per call.
 5. ✓ The core knows nothing about agents, threads or models. The agent loop, storage, UI, CLI and transports are plugins written on the same API third parties use.
 6. ✓ Plugins are written in typed functional TypeScript, with the effect system exposed directly.
-7. ✓ Server plugins hot-reload without downtime. Work already running keeps the behavior it started with.
+7. ✓ Server plugins hot-reload without downtime, on by default from a source checkout with `--no-hot` to opt out, including remote and fleet servers. Work already running keeps the behavior it started with.
 8. ✓ Every plugin version is kept. A version that misbehaves after an update is reverted automatically, and any earlier version can be restored, also after a restart.
 9. ◐ Web UI plugin code hot-reloads and keeps UI state and connections. An edit is not re-tested yet. missing: an edit is not re-tested yet; the new version is served with UI state and connections kept.
 10. ✓ Add, install, configure, enable, disable, update and remove a plugin from the CLI, the web UI, an agent, MCP or by editing files. Each path shows what changed.

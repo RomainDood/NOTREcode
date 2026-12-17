@@ -147,7 +147,7 @@ Installation
   project   <project>
   who       local (human)
   plugins   off: no plugin files load
-  builtins  66 (--verbose lists them)
+  builtins  67 (--verbose lists them)
   trust     trusted
 
 Model & approvals

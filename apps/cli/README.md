@@ -154,6 +154,11 @@ from a network this installation did not name, so an empty `server.tokens` is re
 nothing minted, nothing written, nothing bound (`artifacts/serve-public-refusal.txt`, `test/serve-token.test.ts`). The
 refusal names the same steps as here.
 
+From a source checkout `notre serve` reloads NOTREcode's built-in plugins and the web UI when their sources are saved,
+keeping every connection and run; `--no-hot` turns that off, a bundle has no sources to watch, and the explicit choice
+goes to every successor (takeover and `serve.restart`). `notre serve --profile <name>` boots the user profile that
+`notre serve install --profile <name>` writes into a service unit, which a fleet coordinator unit passes.
+
 **A person who needs the page on that address.** One token entry, whose value stays out of `config.json` as a `secret:`
 reference:
 
@@ -871,9 +876,10 @@ opener otherwise, never from a test's own pipe).
 
 The replacement is a successor started from the CLI entry and environment you invoked. It writes to
 `<home>/logs/serve.log`, boots its kernel, takes `servers/serve.lock`, and binds the same port once the old server lets
-go (SIGUSR2). The old one stops accepting, so open pages reconnect and resume their streams, finishes every run it drives
-(external CLI turns included) and exits; past `NOTRECODE_SERVE_DRAIN_MS` (default 15 min) it interrupts the rest, and the
-successor resumes them from the journal. The web Update panel and a `--hot` core edit run the same handoff from inside the
+go (SIGUSR2). The old one stops accepting, so open pages reconnect and resume their streams, hands external CLI turns to
+their keepers, lets every other run finish the step it is in and exits; past `NOTRECODE_SERVE_DRAIN_MS` (default 15 min)
+it interrupts the rest, and the successor resumes them from the journal. The web Update panel and a core edit under hot
+reload run the same handoff from inside the
 server through the `serve.restart` operation, with the server's own entry. A build swapped in place by `notre-update`
 (`dist-swap.ts`) keeps the old server's lazy chunks until it exits.
 

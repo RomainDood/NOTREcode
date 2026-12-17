@@ -28,8 +28,9 @@ in-process, and only a kernel, runtime or dependency change needs the takeover.
    Reload, never reloads under the person.
 3. **Everything else** (kernel, runtime, transport, CLI, a lockfile or dependency change): only these need the takeover.
 
-All of it is opt-in dev behaviour: `notre serve --hot` from a source checkout (a bundle has no sources to watch). Off by
-default, no cost when off (rule 7, golden rule 10).
+On a source checkout it is the default since S7 (`notre serve`, with `--no-hot` to opt out, and the choice passed
+explicitly to every successor, including remote and fleet servers started with `notre serve --profile`). A bundle has no
+sources to watch and pays nothing (rule 7, golden rule 10).
 
 ## Gaps
 
@@ -135,7 +136,7 @@ failing-first (unit when the cause is in-process, system when it needs a real se
 | P4 | (round 1, hmr-break2) A web syntax error logged only "web build failed", nothing named the file or reached the person | `apps/web/test/served-hot-reload-views.system.test.ts` "a web view saved with a syntax error" | `fix(web): a --hot web build that fails names the file and line…` |
 | B5 | (round 3, hmr-break6) A built-in saved while a core edit's successor booted (after it imported that built-in, before its watchers were live) was lost: the successor replayed core saves only and served the stale code until the next save (~1 s window on the M4) | `apps/web/test/served-hot-reload-takeover.system.test.ts` "a built-in saved while the successor still boots is served by that successor" (the successor is held at the watcher module's import by a gate) | `fix(serve): a built-in saved while a --hot successor boots is served` — once its watchers are live the successor reloads every built-in whose server code was saved since `NOTRECODE_HOT_SINCE` (a core save still hands over once more instead) |
 | B6 | (round 3, hmr-break6) A memory-bound handover whose successor died left the bound spent for good: `servingAgain` cleared the core mark but not the memory one, so 60 more saves (44 reloads) on the same pid never handed over again | `apps/web/test/served-hot-reload-takeover.system.test.ts` "a --hot server whose memory-bound successor died hands over again once it grows past the bound" (the successor is SIGKILLed as it boots) | `fix(runtime): a --hot server whose memory-bound successor died keeps its bound` — `servingAgain` clears both marks |
-| B7 | (round 4, z5-serve, 2026-12-11) After an editor-style atomic save (write a temp file, rename it over the source), the next saves of that file are never served: the first rename reloads, a second rename-save, a plain write and a delete-and-recreate of that path fire nothing until a takeover. Cause, reproduced without notrecode on cachyos (Node 24.11.1): Linux recursive `fs.watch` keeps watching the replaced inode and never re-watches the path (`lib/internal/fs/recursive_watch.js`; the same report in [rcf-lite#336](https://github.com/Stravica/rcf-lite/issues/336), worked around in [hyperframes#4346](https://github.com/heygen-com/hyperframes/pull/4346)) | open: a failing-first test in `apps/web/test/served-hot-reload-plugins.system.test.ts` (two rename-saves of the launcher, the second served) | open (`packages/runtime/src/hot-plugins.ts`: re-arm the package watch on a rename event, or watch directories non-recursively) |
+| B7 | (round 4, z5-serve, 2026-12-11) After an editor-style atomic save (write a temp file, rename it over the source), the next saves of that file are never served: the first rename reloads, a second rename-save, a plain write and a delete-and-recreate of that path fire nothing until a takeover. Cause, reproduced without notrecode on cachyos (Node 24.11.1): Linux recursive `fs.watch` keeps watching the replaced inode and never re-watches the path (`lib/internal/fs/recursive_watch.js`; the same report in [rcf-lite#336](https://github.com/Stravica/rcf-lite/issues/336), worked around in [hyperframes#4346](https://github.com/heygen-com/hyperframes/pull/4346)) | `apps/web/test/served-hot-reload-plugins.system.test.ts` "a built-in on the default hot server saved by an atomic rename-save twice serves both edits", `packages/plugin-host/test/watch-tree.test.ts` "keeps reporting a file after repeated atomic rename-saves and watches a directory created later" | `quystmyx` (`packages/plugin-host/src/watch-tree.ts`: watch each directory non-recursively, pick up new directories, forget removed ones; shared by the built-in watchers and the plugin host's closure watcher) |
 
 ## Breaker round 2
 
@@ -235,9 +236,22 @@ Owner: "with --hot on, why does memory grow ~200 MB and never go back down; is t
    Operations and services key by string id, so calls still resolve; `instanceof` on another plugin's error class does
    not. Documented, measured in S2's test.
 
+## S7 blockers checked (2026-12-17)
+
+| Blocker | State |
+| --- | --- |
+| B7: an atomic rename-save blinded the package watch on Linux | fixed (`quystmyx`): `watchTree` watches directories non-recursively, picks up new ones and drops removed ones; the plugin host's closure watcher uses it too |
+| The `--hot` flag was not passed explicitly to a successor, so a `--no-hot` server would turn hot back on at the next takeover or `serve.restart` (including an operation called over `--remote` on a fleet server) | fixed (`ywmvqmr`): `successorHotFlags` always writes `--hot` or `--no-hot` |
+| `notre serve --profile fleet` (the fleet coordinator unit's ExecStart and `notre serve install --profile`) was an unrecognized flag | fixed (`oqpostst`): serve reads `--profile`, boots under its provider and forwards the name to its successor |
+| Memory growth across generations | bounded already: retired generations collect (`packages/plugin-host/test/generation-collect.system.test.ts`), code space grows ~0.2 MB per reload, and a server whose heap holds past its bound (default +64 MB over 3 reloads) hands over (`apps/web/test/served-hot-reload-takeover.system.test.ts`) |
+| Stale module graphs | Vite's module graph is invalidated before each import (`packages/plugin-host/src/module-graph.ts`), and edits and helpers reload in the existing closure and repeated-save tests; B7 was the stale watch, now fixed |
+| Plugin teardown leaks | generation scope closes on swap and retired generations are collectable while the kernel and host stay live (`generation-collect.system.test.ts`); preload links and listeners stay flat across swaps (`apps/web/test/served-hot-reload-swaps.system.test.ts`) |
+| Web view swap bugs | model carry, stylesheet swap, preload release and build errors have their tests (P1, P2, R3, P3, P4 above) |
+| Module-level state in a reloaded built-in (Risk 1 above) | known and still documented: a fresh module keeps a fresh copy; a per-plugin `hot: false` marker remains an option, not landed here |
+
 ## Resume here
 
-Resume here: round 4 (2026-12-11) found B7 (a rename-save blinds the package watch, Node's recursive `fs.watch` on Linux); fix it failing-first, run round 5, then S7 (default on from a source checkout, `--no-hot` to opt out). Rounds 1–3: B1–B6, P1–P4, R3–R4c fixed and landed.
+Resume here: S7 landed. B7 is fixed by watching directories non-recursively (`quystmyx`), `notre serve` defaults hot on a source checkout with `--no-hot` (`ywmvqmr`, keeping the explicit flag through takeover and `serve.restart`), and `serve --profile <name>` boots the profile `serve install` writes into the unit (`oqpostst`, so fleet/remote servers start from the unit's `--profile fleet`). Breaker round 5 has not been run by this change. Rounds 1–4: B1–B7, P1–P4, R3–R4c fixed and landed.
 
 | Slice | Status | Tip (ids in the lead's reports) | Queue |
 | --- | --- | --- | --- |
@@ -248,4 +262,4 @@ Resume here: round 4 (2026-12-11) found B7 (a rename-save blinds the package wat
 | S4 | ready as P1: the swap reset the model; carried through each body's model Schema | — | `l-r102-hmrp1` |
 | S5 | ready: core edit takeover green, red with the core watcher reverted | — | `l-r93-hmr-5` |
 | S6 | measured on cachyos, interleaved 20 pairs per side: off-boot equal to main (Δmedian 0.27 s inside both IQRs), RSS equal 417 MB; `--hot` reload latency 1.33 s median, RSS +295 MB over 50 reloads so the bound takes over | — | with S5 |
-| S7 | blocked by B7 (round 4, 2026-12-11) | — | `l-z5-hot` |
+| S7 | landed: default hot on a source checkout, `--no-hot` opt out, successors and fleet `--profile` keep the choice; B7 fixed; round 5 not run | — | `l-hot-default` |

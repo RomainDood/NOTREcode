@@ -57,7 +57,7 @@ const serve = (options: { readonly hot: boolean }) =>
     yield* fs.writeFileString(path.join(home, 'config.json'), '{}\n')
     const started = yield* Clock.currentTimeMillis
     const child = yield* spawner.spawn(
-      ChildProcess.make(globalThis.process.execPath, [cliEntry, 'serve', '--port', '0', ...(options.hot ? ['--hot'] : [])], {
+      ChildProcess.make(globalThis.process.execPath, [cliEntry, 'serve', '--port', '0', ...(options.hot ? ['--hot'] : ['--no-hot'])], {
         cwd: project,
         env: { HOME: home, NOTRECODE_HOME: home, NOTRECODE_OPEN: '0', NOTRECODE_SHARED_SERVER: 'off', NOTRECODE_WEB_DIST: path.join(root, 'web') },
         extendEnv: true,

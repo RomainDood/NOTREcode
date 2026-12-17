@@ -41,7 +41,7 @@ const liveHome = (options: {
   Effect.gen(function* () {
     const notre = (args: ReadonlyArray<string>) =>
       options.spawner.spawn(ChildProcess.make(process.execPath, [options.entry, ...args], { env: options.env, extendEnv: true, killSignal: 'SIGKILL' }))
-    const serve = yield* notre(['serve', '--port', '0'])
+    const serve = yield* notre(['serve', '--no-hot', '--port', '0'])
     const wsUrl = yield* Deferred.make<string>()
     yield* Effect.forkScoped(
       serve.stdout.pipe(

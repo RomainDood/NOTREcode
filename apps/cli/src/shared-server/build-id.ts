@@ -11,6 +11,9 @@ declare global {
 
 const injected = (): string | undefined => globalThis.NOTRE_BUILD_ID
 
+/** Whether this process runs from a source checkout (its packages are `.ts` files to watch) rather than a bundle. */
+export const sourceCheckout = (): boolean => injected() === undefined
+
 /**
  * When this build was made, from its id; `undefined` for a source checkout. Slots compare it to drain an older build
  * instead of killing a turn it is running: same numbers, newer wins.

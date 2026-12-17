@@ -118,7 +118,7 @@ describe('notre serve: a home that already serves', () => {
             return Option.filter(decoded, matches)
           })
 
-        const first = yield* serve({ installation: home, args: ['serve', '--port', '0'] })
+        const first = yield* serve({ installation: home, args: ['serve', '--no-hot', '--port', '0'] })
         const url = first.url
         yield* eventually(
           record(() => true),
@@ -127,13 +127,13 @@ describe('notre serve: a home that already serves', () => {
         )
 
         // 1. Same build: the command works — the running address, a one-use link (minted by that server), exit 0.
-        const same = yield* run({ installation: home, args: ['serve', '--port', '0'] })
+        const same = yield* run({ installation: home, args: ['serve', '--no-hot', '--port', '0'] })
         assert.strictEqual(same.code, 0, `a second \`notre serve\` on the same build exits 0: ${same.stderr}`)
         assert.include(same.stdout, `already running at ${url}`, 'it names the server that answers')
         assert.match(same.stdout, /#login=[\w-]{10,}/u)
 
         // A flag this command cannot honour is said out loud, not ignored in silence.
-        const flagged = yield* run({ installation: home, args: ['serve', '--port', '1'] })
+        const flagged = yield* run({ installation: home, args: ['serve', '--no-hot', '--port', '1'] })
         assert.strictEqual(flagged.code, 0)
         assert.include(flagged.stdout, `already running at ${url}`)
         assert.include(flagged.stdout, '--port ignored (one server per home)')
@@ -155,7 +155,7 @@ describe('notre serve: a home that already serves', () => {
         yield* fs.chmod(opener, 0o755)
         const withOpen = yield* run({
           installation: home,
-          args: ['serve', '--port', '0', '--open'],
+          args: ['serve', '--no-hot', '--port', '0', '--open'],
           env: { BROWSER: opener, NOTRECODE_OPEN: '1' },
         })
         assert.strictEqual(withOpen.code, 0, `--open still exits 0: ${withOpen.stderr}`)
@@ -169,8 +169,8 @@ describe('notre serve: a home that already serves', () => {
         //    The stamp is fixed, and older than any bundle the harness builds (`mjuohs00` is 2026-01-01 in base36).
         const host = yield* Host
         for (const step of [
-          { args: ['serve', '--restart'], stamp: undefined },
-          { args: ['serve'], stamp: 'mjuohs00-0badc0de' },
+          { args: ['serve', '--no-hot', '--restart'], stamp: undefined },
+          { args: ['serve', '--no-hot'], stamp: 'mjuohs00-0badc0de' },
         ]) {
           const before = Option.getOrThrow(yield* record(() => true))
           if (step.stamp !== undefined) yield* fs.writeFileString(path.join(home, 'servers', 'served.json'), JSON.stringify({ ...before, build: step.stamp }))
@@ -194,7 +194,7 @@ describe('notre serve: a home that already serves', () => {
         yield* eventually(host.isAlive(last.pid), alive => !alive, 'the last successor to stop')
 
         // Another home still serves its own server, untouched.
-        const elsewhere = yield* serve({ installation: other, args: ['serve', '--port', '0'] })
+        const elsewhere = yield* serve({ installation: other, args: ['serve', '--no-hot', '--port', '0'] })
         assert.notStrictEqual(elsewhere.url, url)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Several source `notre serve` processes (~2-4 s each to boot) and one takeover.

@@ -17,7 +17,11 @@ export const productionServer = (entry: string) =>
     yield* Effect.forkScoped(Stream.runDrain(seed.stderr))
     if ((yield* seed.exitCode) !== 0) return yield* Effect.fail(new Error('Could not seed benchmark thread'))
     const child = yield* spawner.spawn(
-      ChildProcess.make(host.execPath, [entry, 'serve', '--port', '0'], { cwd: root, env: { ...env, ...(yield* testOwnerEnv) }, killSignal: 'SIGTERM' }),
+      ChildProcess.make(host.execPath, [entry, 'serve', '--no-hot', '--port', '0'], {
+        cwd: root,
+        env: { ...env, ...(yield* testOwnerEnv) },
+        killSignal: 'SIGTERM',
+      }),
     )
     yield* Effect.forkScoped(Stream.runDrain(child.stderr))
     const link = yield* child.stdout.pipe(

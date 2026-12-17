@@ -338,7 +338,17 @@ const run = Effect.gen(function* () {
     // `exec` makes node the group leader, so one signal reaches the server and everything it started.
     ChildProcess.make(
       '/bin/sh',
-      ['-c', 'exec "$@" >"$NOTRECODE_MEMORY_LOG" 2>&1', 'sh', host.execPath, path.join(root, 'apps', 'cli', 'src', 'main.ts'), 'serve', '--port', '0'],
+      [
+        '-c',
+        'exec "$@" >"$NOTRECODE_MEMORY_LOG" 2>&1',
+        'sh',
+        host.execPath,
+        path.join(root, 'apps', 'cli', 'src', 'main.ts'),
+        'serve',
+        '--no-hot',
+        '--port',
+        '0',
+      ],
       {
         cwd: project,
         env: {

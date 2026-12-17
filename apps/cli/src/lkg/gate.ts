@@ -160,7 +160,7 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
       )
         return Option.none<string>()
 
-      const serveArgs = [...runtime.args, 'serve', '--port', '0']
+      const serveArgs = [...runtime.args, 'serve', '--no-hot', '--port', '0']
       const served = yield* untilReadyLine({
         command: runtime.command,
         args: serveArgs,

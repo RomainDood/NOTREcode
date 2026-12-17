@@ -650,7 +650,7 @@ const startServe = (fleet: PilotFleet) =>
     const entry = yield* path.fromFileUrl(new URL('apps/cli/src/main.ts', repository))
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const child = yield* spawner.spawn(
-      ChildProcess.make(process.execPath, [entry, 'serve', '--port', '0'], {
+      ChildProcess.make(process.execPath, [entry, 'serve', '--no-hot', '--port', '0'], {
         cwd: fleet.project,
         env: { ...process.env, ...pilotEnv(fleet) },
         extendEnv: true,

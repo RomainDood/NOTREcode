@@ -17,6 +17,22 @@ import { ProfileBuiltins } from '../src/runtime.ts'
 registerPluginApiModules(() => import('@notrecode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 
 /**
+ * In-process tests that run `notre serve` want a quiet server, not a development watcher on the checkout they share:
+ * hot is the default from a source checkout now, so `--no-hot` is appended unless the test named `--hot`/`--no-hot`, asked
+ * for help, or runs `serve install`. The hot reload tests spawn the real process (served-hot-reload-harness) or pass
+ * `--hot` themselves.
+ */
+const withoutHotDefault = (args: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const serveAt = args.indexOf('serve')
+  if (serveAt === -1 || serveAt > 2) return args
+  const prefix = args.slice(0, serveAt)
+  if (!prefix.every((arg, index) => arg === '--safe' || arg.startsWith('--profile') || prefix[index - 1] === '--profile')) return args
+  const rest = args.slice(serveAt + 1)
+  if (rest[0] === 'install' || rest.some(arg => ['--hot', '--no-hot', '--help', '-h', '--version'].includes(arg))) return args
+  return [...args, '--no-hot']
+}
+
+/**
  * A line-mode terminal fed from a list: `readLine` returns each line, then fails like a closed stdin. `live` turns it
  * into a queue the test writes to, for a command that asks while it runs (a help session's y / a / n and its stop key).
  */
@@ -76,7 +92,7 @@ const runCliIn = (options: CliRunOptions): Effect.Effect<CliResult> =>
     const buffered = yield* bufferedOutput
     const layer = Layer.mergeAll(buffered.layer, environment(options))
     // A defect or an interruption is a failure too: the binary exits non-zero for both.
-    const failure = yield* Effect.exit(runCli(options.args)).pipe(
+    const failure = yield* Effect.exit(runCli(withoutHotDefault(options.args))).pipe(
       Effect.map(exit =>
         Exit.isSuccess(exit)
           ? undefined
@@ -125,7 +141,9 @@ const startCli = (options: CliRunOptions): Effect.Effect<CliStream, never, Scope
       diagnostic: text => Ref.update(stderr, current => current + text),
     }
     const fiber = yield* Effect.forkScoped(
-      Effect.exit(runCli(options.args)).pipe(Effect.provide(Layer.mergeAll(Layer.succeed(Output, output), environment({ ...options, input })))),
+      Effect.exit(runCli(withoutHotDefault(options.args))).pipe(
+        Effect.provide(Layer.mergeAll(Layer.succeed(Output, output), environment({ ...options, input }))),
+      ),
     )
 
     return {
@@ -150,7 +168,7 @@ const splitLines = (text: string): readonly [ReadonlyArray<string>, string] => {
 const runMainIn = (options: CliRunOptions): Effect.Effect<CliMainResult> =>
   Effect.gen(function* () {
     const buffered = yield* bufferedOutput
-    const exitCode = yield* runMain(options.args).pipe(Effect.provide(Layer.mergeAll(buffered.layer, environment(options))))
+    const exitCode = yield* runMain(withoutHotDefault(options.args)).pipe(Effect.provide(Layer.mergeAll(buffered.layer, environment(options))))
 
     return { exitCode, stdout: yield* buffered.stdout, stderr: yield* buffered.stderr, output: yield* buffered.text }
   })

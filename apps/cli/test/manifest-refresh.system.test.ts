@@ -88,7 +88,7 @@ describe('a hot-added operation reaches another process without a boot', () => {
         yield* Deferred.await(ready)
 
         const serve = yield* spawner.spawn(
-          ChildProcess.make(process.execPath, [entry, 'serve', '--port', '0'], { cwd: home, env, extendEnv: true, killSignal: 'SIGKILL' }),
+          ChildProcess.make(process.execPath, [entry, 'serve', '--no-hot', '--port', '0'], { cwd: home, env, extendEnv: true, killSignal: 'SIGKILL' }),
         )
         // The ws address is printed once the first plugin load is done: from there the watched directory is live.
         const bound = yield* Deferred.make<void>()

@@ -328,7 +328,7 @@ const serve =
         const home = yield* freshHome(context, `serve.${mode}`)
         yield* writeHome(context, home, { serve: true })
         const handle = yield* spawnBench({
-          command: [...context.runtime.command, 'serve'],
+          command: [...context.runtime.command, 'serve', '--no-hot'],
           env: { ...(yield* envOf(context, home)), ...(yield* testOwnerEnv) },
         })
         yield* Effect.addFinalizer(() => stopTree(Number(handle.pid)))

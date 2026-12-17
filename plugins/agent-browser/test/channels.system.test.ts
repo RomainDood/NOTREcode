@@ -91,7 +91,7 @@ const serve = (options: { readonly home: string; readonly cwd: string }) =>
       const root = yield* path.fromFileUrl(repoRoot)
       const bound = yield* Deferred.make<string>()
       const child = yield* spawner.spawn(
-        ChildProcess.make('node', [path.join(root, 'apps/cli/src/main.ts'), 'serve', '--port', '0'], {
+        ChildProcess.make('node', [path.join(root, 'apps/cli/src/main.ts'), 'serve', '--no-hot', '--port', '0'], {
           cwd: options.cwd,
           env: { NOTRECODE_HOME: options.home },
           extendEnv: true,

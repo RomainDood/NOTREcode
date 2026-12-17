@@ -89,6 +89,7 @@ describe('web: a page older than the server it reconnects to', () => {
             home,
             cwd: project,
             env: { NOTRECODE_SHARED_SERVER: 'off', NOTRECODE_SERVE_PROBATION_MS: '2000', NOTRECODE_WEB_DIST: served },
+            args: ['--no-hot'],
           })
           yield* Effect.addFinalizer(() => serve.closeOwnerPipe)
           const browser = yield* Effect.acquireRelease(
@@ -112,7 +113,7 @@ describe('web: a page older than the server it reconnects to', () => {
             bundle: cliEntry,
             home,
             cwd: project,
-            args: ['serve', '--restart', '--json'],
+            args: ['serve', '--restart', '--no-hot', '--json'],
             env: { NOTRECODE_WEB_DIST: served },
           })
           assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)

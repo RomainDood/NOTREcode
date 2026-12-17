@@ -161,7 +161,11 @@ const program = Effect.gen(function* () {
     yield* set.exitCode
   }
   const server = yield* spawner.spawn(
-    ChildProcess.make(globalThis.process.execPath, [cli, 'serve', '--port', '0'], { cwd: home, env: { ...env, ...(yield* testOwnerEnv) }, extendEnv: true }),
+    ChildProcess.make(globalThis.process.execPath, [cli, 'serve', '--no-hot', '--port', '0'], {
+      cwd: home,
+      env: { ...env, ...(yield* testOwnerEnv) },
+      extendEnv: true,
+    }),
   )
   yield* Effect.addFinalizer(() => Effect.ignore(server.kill({ killSignal: 'SIGTERM' })))
   yield* Effect.forkScoped(Stream.runDrain(server.stderr))

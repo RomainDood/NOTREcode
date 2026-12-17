@@ -153,7 +153,7 @@ const serve = (installation: Installation) =>
     let lastStderr = ''
     for (let remaining = serveAttempts; remaining > 0; remaining -= 1) {
       const child = yield* spawner.spawn(
-        ChildProcess.make(process.execPath, [main, 'serve'], {
+        ChildProcess.make(process.execPath, [main, 'serve', '--no-hot'], {
           cwd: installation.project,
           env: installation.env,
           extendEnv: true,

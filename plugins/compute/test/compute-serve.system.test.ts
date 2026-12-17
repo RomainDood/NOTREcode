@@ -64,7 +64,7 @@ describe('notre compute over notre serve', () => {
             return lines.filter(line => line !== '' && line !== '! ').join('\n')
           })
 
-        const serve = yield* child(['serve', '--port', '0'])
+        const serve = yield* child(['serve', '--no-hot', '--port', '0'])
         // Its log goes nowhere: drain both pipes so a full one never stops the server mid-session.
         yield* Effect.forkScoped(Stream.runDrain(serve.stderr))
         const bound = yield* Deferred.make<string>()

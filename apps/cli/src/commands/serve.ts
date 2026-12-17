@@ -25,12 +25,13 @@ import { clockOf, loginLinkFor, loginLinkLine, type LoginLink } from '../login-l
 import { Output, type OutputShape } from '../output.ts'
 import { projectPath } from '../project.ts'
 import { withCliRuntime, type CliRequirements } from '../runtime.ts'
+import { hotEnabled } from '../serve-hot.ts'
 import { served, type LiveServer, type ServedAddress } from '../served.ts'
 import { ServeExit, type ServeExitArm } from '../serve-exit.ts'
 import { serveHandoff } from '../serve-handoff.ts'
 import { servingDecision } from '../serve-decision.ts'
 import { serviceUnit } from '../serve-unit.ts'
-import { buildKey, relationOf, type BuildRelation } from '../shared-server/build-id.ts'
+import { buildKey, relationOf, sourceCheckout, type BuildRelation } from '../shared-server/build-id.ts'
 import { setupLink } from '../setup-link.ts'
 import { CliSettings } from '../settings.ts'
 import { whenStopped } from '../stop.ts'
@@ -49,8 +50,8 @@ export interface ServeOptions {
   readonly open?: boolean
   /** The browser opener `--open` uses; a test injects one so it never opens the machine's browser. */
   readonly opener?: BrowserOpener
-  /** `--hot`: a built-in plugin's source saved in this checkout reloads in this server, no restart (`hot-plugins.ts`). */
-  readonly hot?: boolean
+  /** `--hot` / `--no-hot`: a built-in plugin's source saved in this checkout reloads in this server. Default: a source checkout has it on (`hot-plugins.ts`). */
+  readonly hot?: boolean | undefined
   /** `--profile`: the user profile this server boots with (`serve install` writes it into the unit). */
   readonly profile?: string | undefined
 }
@@ -401,6 +402,11 @@ const announceRunning = Effect.fn('serve already running')(function* (options: {
  */
 const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
   const opener = options.opener ?? browserOpen.open
+  const hot = hotEnabled({ flag: options.hot, source: sourceCheckout() })
+  const profile = Option.getOrElse(
+    yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none<string>())),
+    () => options.profile,
+  )
   // A runtime with no project loads no file or shell tools (tools-core stays off for every thread), so serving from
   // $HOME or the installation home silently breaks every agent turn. Refuse before claiming or replacing a live server.
   const cwd = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
@@ -434,8 +440,8 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
       open: options.open === true,
       opener,
       ownerPipe: Option.isSome(pipeLoss),
-      hot: options.hot === true || live.value.hot,
-      profile: options.profile,
+      hot,
+      profile,
     })
   }
   const takeover = options.successor === true
@@ -472,8 +478,8 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
       home: prepared.home,
       address,
       ownerPipe: Option.isSome(pipeLoss),
-      hot: options.hot === true,
-      profile: options.profile,
+      hot,
+      profile,
       draining,
       servingAgain,
     })
@@ -487,7 +493,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           yield* Effect.forkChild(exposedManifest.follow(kernel))
           // Under --hot the web UI is rebuilt on save, by the server holding the address only: a handed-off one stops its
           // watcher, so two builds never write the served directory at once.
-          if (options.hot === true)
+          if (hot)
             yield* Effect.forkChild(
               Effect.raceFirst(
                 (yield* Effect.promise(() => import('../hot-web.ts'))).watchHotWeb({ kernel, report: line => Effect.logWarning(line) }),
@@ -536,12 +542,12 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           // Record the address before announcing: `notre web login` in another terminal, a launcher or a test that reacts to
           // the printed URL must find where the page answers.
           const servedVersion = Option.getOrUndefined(yield* served.versionOf(kernel.invokeEncoded('installation.version', {})))
-          yield* served.record({ home: runtime.config.home, url: running.url, hot: options.hot === true, version: servedVersion })
+          yield* served.record({ home: runtime.config.home, url: running.url, hot, version: servedVersion })
           // A server that serves answers any restart that failed before it.
           yield* RestartFailures.clear(runtime.config.home).pipe(Effect.ignore)
           yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
           // `--hot` rebuilds the page on save, so its stamp is the last full build's and says nothing.
-          if (options.hot !== true) yield* staleWebBuild({ out, version: servedVersion })
+          if (!hot) yield* staleWebBuild({ out, version: servedVersion })
           // The address is known now: `notre serve :7340` is what a system monitor should show, not `notre serve`.
           titleProcess(serveTitle(running.url))
           // A daemon another command started keeps serving this home after this pid dies: name it, and the one command that
@@ -559,7 +565,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           })
           return yield* Effect.raceFirst(
             Effect.scoped(stopWhenAsked),
-            Effect.scoped(serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out, draining, hot: options.hot === true, version: servedVersion })),
+            Effect.scoped(serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out, draining, hot, version: servedVersion })),
           ).pipe(
             Effect.ensuring(
               Effect.gen(function* () {
@@ -574,7 +580,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
       {
         mode: 'server',
         pluginLoad: 'config',
-        hot: options.hot === true,
+        hot,
         plugins: [announcer, serveHandoff.drainGate(draining)],
         server: { host: prepared.host, port, handoff, restart, servingAgain: Stream.fromPubSub(servingAgain) },
       },

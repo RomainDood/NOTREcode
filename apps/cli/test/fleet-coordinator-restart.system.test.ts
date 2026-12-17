@@ -254,7 +254,8 @@ describe('the persistent fleet coordinator lane', () => {
 
         const serveEnv = { HOME: home, NOTRECODE_HOME: home, NOTRECODE_PROJECT: project }
         /** The coordinator as the unit runs it: `serve`, this home, bound to a port a restart can take again. */
-        const startCoordinator = (port: number) => startProcess({ args: ['serve', '--host', '127.0.0.1', '--port', String(port)], env: serveEnv, cwd: project })
+        const startCoordinator = (port: number) =>
+          startProcess({ args: ['serve', '--no-hot', '--host', '127.0.0.1', '--port', String(port)], env: serveEnv, cwd: project })
         const awaitAddress = (coordinator: { readonly output: Effect.Effect<string> }) =>
           Effect.gen(function* () {
             yield* waitUntil('`notre serve` to print the address it bound', coordinator.output.pipe(Effect.map(text => /^ws:\/\//mu.test(text))))

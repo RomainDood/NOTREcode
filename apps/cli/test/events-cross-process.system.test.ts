@@ -39,7 +39,7 @@ describe('event bus across notre processes', () => {
         const lines = (child: ChildProcessSpawner.ChildProcessHandle, onLine: (line: string) => Effect.Effect<unknown>) =>
           Effect.forkScoped(child.stdout.pipe(Stream.decodeText, Stream.splitLines, Stream.runForEach(onLine)))
 
-        const serve = yield* notre(['serve', '--port', '0'])
+        const serve = yield* notre(['serve', '--no-hot', '--port', '0'])
         const wsUrl = yield* Deferred.make<string>()
         yield* lines(serve, line => (line.startsWith('ws://') ? Deferred.succeed(wsUrl, line) : Effect.void))
         const client = yield* connect(yield* Deferred.await(wsUrl), { token: 'token' })

@@ -99,7 +99,7 @@ interface Served {
 /** `notre serve --port 0`: waits for the two address lines it prints when the transport is bound. */
 export const serve = (cli: string, where: Installation, env: Readonly<Record<string, string>> = {}) =>
   Effect.gen(function* () {
-    const server = yield* spawnLongRunning('node', [cli, 'serve', '--port', '0'], { cwd: where.project, env: { ...where.env, ...env } })
+    const server = yield* spawnLongRunning('node', [cli, 'serve', '--no-hot', '--port', '0'], { cwd: where.project, env: { ...where.env, ...env } })
     const url = yield* server.waitFor(/^http:\/\//)
     const wsUrl = yield* server.waitFor(/^ws:\/\//)
 

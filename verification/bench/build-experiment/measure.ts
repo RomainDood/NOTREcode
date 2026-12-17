@@ -276,7 +276,14 @@ const program = Effect.gen(function* () {
       { name: 'bun bytecode binary', command: [path.join(dist, 'cli/notre-bun-bytecode')], env: serveEnv },
     ]
     for (const variant of variants)
-      yield* measureProbe({ entry: 'notre serve → URL', variant, args: ['serve', '--port', '0'], stream: 'stdout', ready: /^https?:\/\//u, cwd: project })
+      yield* measureProbe({
+        entry: 'notre serve → URL',
+        variant,
+        args: ['serve', '--no-hot', '--port', '0'],
+        stream: 'stdout',
+        ready: /^https?:\/\//u,
+        cwd: project,
+      })
   }
 
   if (wanted('tui')) {

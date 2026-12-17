@@ -75,7 +75,12 @@ describe('notre web requests across processes', () => {
           )
 
         const server = yield* spawner.spawn(
-          ChildProcess.make('node', [script, 'serve', '--port', '0'], { env: envOf(home), extendEnv: true, stdin: 'ignore', killSignal: 'SIGKILL' }),
+          ChildProcess.make('node', [script, 'serve', '--no-hot', '--port', '0'], {
+            env: envOf(home),
+            extendEnv: true,
+            stdin: 'ignore',
+            killSignal: 'SIGKILL',
+          }),
         )
         const url = yield* Deferred.make<string>()
         const lines = yield* Queue.unbounded<string>()

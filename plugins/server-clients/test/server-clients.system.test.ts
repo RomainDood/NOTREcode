@@ -67,7 +67,7 @@ const Endpoints = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUr
 /** `notre serve --json` prints its endpoints on stdout once bound; stderr is drained so the server never blocks on a pipe. */
 const startServe = (options: { readonly home: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
-    const child = yield* runIn({ home: options.home, args: ['serve', '--json', '--port', '0'], env: options.env })
+    const child = yield* runIn({ home: options.home, args: ['serve', '--no-hot', '--json', '--port', '0'], env: options.env })
     yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const line = yield* child.stdout.pipe(
       Stream.decodeText,

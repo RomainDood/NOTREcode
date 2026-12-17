@@ -98,7 +98,7 @@ describe('a server a test spawned dies with the test run that owns it', () => {
       'notre serve',
       () =>
         ownerKilledThenServerExits({
-          args: (root, _home) => [`${root}/apps/cli/src/main.ts`, 'serve', '--port', '0'],
+          args: (root, _home) => [`${root}/apps/cli/src/main.ts`, 'serve', '--no-hot', '--port', '0'],
           ready: line => line.startsWith('http://'),
           pluginsOff: true,
         }),

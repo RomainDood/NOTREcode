@@ -62,7 +62,7 @@ const upServing = (where: Scratch) =>
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const node = globalThis.process?.execPath ?? 'node'
     const handle = yield* spawner.spawn(
-      ChildProcess.make(node, [cli, 'serve'], {
+      ChildProcess.make(node, [cli, 'serve', '--no-hot'], {
         cwd: where.project,
         env: { NOTRECODE_HOME: where.home, NOTRECODE_PROJECT: where.project },
         extendEnv: true,

@@ -64,7 +64,7 @@ const serve = (installation: Installation) =>
     const path = yield* Path.Path
     const main = yield* path.fromFileUrl(entry)
     const child = yield* spawner.spawn(
-      ChildProcess.make(process.execPath, [main, 'serve'], {
+      ChildProcess.make(process.execPath, [main, 'serve', '--no-hot'], {
         cwd: installation.project,
         env: installation.env,
         extendEnv: true,

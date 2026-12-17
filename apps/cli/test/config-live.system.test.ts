@@ -29,7 +29,7 @@ describe('notre config against a running notre serve', () => {
           JSON.stringify({ server: { tokens: [{ token: 'secret:T', participant: { id: 'alice', kind: 'human' } }] } }),
         )
         const child = yield* spawner.spawn(
-          ChildProcess.make('node', [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'serve', '--port', '0'], {
+          ChildProcess.make('node', [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'serve', '--no-hot', '--port', '0'], {
             env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' },
             extendEnv: true,
             killSignal: 'SIGKILL',
@@ -146,7 +146,7 @@ describe('notre config against a running notre serve', () => {
           }),
         )
         const child = yield* spawner.spawn(
-          ChildProcess.make('node', [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'serve', '--port', '0'], {
+          ChildProcess.make('node', [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'serve', '--no-hot', '--port', '0'], {
             env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' },
             extendEnv: true,
             killSignal: 'SIGKILL',
@@ -213,7 +213,7 @@ describe('notre config against a running notre serve', () => {
           JSON.stringify({ server: { tokens: [{ token: 'secret:T', participant: { id: 'alice', kind: 'human' } }] } }),
         )
         const child = yield* spawner.spawn(
-          ChildProcess.make('node', [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'serve', '--port', '0'], {
+          ChildProcess.make('node', [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'serve', '--no-hot', '--port', '0'], {
             env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' },
             extendEnv: true,
             killSignal: 'SIGKILL',

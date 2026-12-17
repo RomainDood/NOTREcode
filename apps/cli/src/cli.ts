@@ -239,10 +239,9 @@ const serve = Command.make(
       Flag.withHidden,
       Flag.withDescription('Internal: the server a takeover starts, which takes the port over in this process.'),
     ),
-    hot: Flag.Boolean('hot').pipe(
-      Flag.withDefault(false),
+    hot: Flag.optional(Flag.Boolean('hot')).pipe(
       Flag.withDescription(
-        'From a source checkout: reload a built-in plugin in this server when its source is saved, keeping every connection and run. An edit that fails keeps the version serving and shows in notre health list.',
+        'Default on from a source checkout: reload a built-in plugin in this server when its source is saved, keeping every connection and run. An edit that fails keeps the version serving and shows in notre health list. --no-hot turns it off.',
       ),
     ),
     profile: Flag.optional(Flag.String('profile')).pipe(
@@ -262,7 +261,7 @@ const serve = Command.make(
           restart: config.restart,
           successor: config.successor,
           open: config.open,
-          hot: config.hot,
+          hot: Option.getOrUndefined(config.hot),
           profile: Option.getOrUndefined(config.profile),
         }),
     ),

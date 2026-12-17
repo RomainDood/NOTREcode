@@ -55,7 +55,7 @@ describe('threads.watch and inbox.watch across notre processes', () => {
             ),
           )
 
-        const serve = yield* notre(['serve', '--port', '0'])
+        const serve = yield* notre(['serve', '--no-hot', '--port', '0'])
         const wsUrl = yield* Deferred.make<string>()
         yield* lines(serve, line => (line.startsWith('ws://') ? Deferred.succeed(wsUrl, line) : Effect.void))
         const url = yield* Deferred.await(wsUrl).pipe(

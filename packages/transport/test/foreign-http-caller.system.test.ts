@@ -90,7 +90,7 @@ describe.skipIf(python === undefined)('a caller in another language over HTTP', 
         yield* fs.writeFileString(path.join(home, 'config.json'), installation())
 
         const server = yield* spawner.spawn(
-          ChildProcess.make('node', [path.join(repo(path), 'apps', 'cli', 'src', 'main.ts'), 'serve', '--port', '0'], {
+          ChildProcess.make('node', [path.join(repo(path), 'apps', 'cli', 'src', 'main.ts'), 'serve', '--no-hot', '--port', '0'], {
             env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_FOREIGN: token },
             extendEnv: true,
             killSignal: 'SIGKILL',

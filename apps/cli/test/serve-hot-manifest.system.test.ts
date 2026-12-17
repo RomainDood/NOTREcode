@@ -107,7 +107,7 @@ describe('notre serve rewrites the generated-command manifest on a hot reload', 
         yield* fs.writeFileString(plugin, pluginFile({ cheer: false }))
         const environment = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' }
 
-        const server = yield* spawnLongRunning('node', [entry, 'serve', '--port', '0'], { cwd: packageDirectory, env: environment })
+        const server = yield* spawnLongRunning('node', [entry, 'serve', '--no-hot', '--port', '0'], { cwd: packageDirectory, env: environment })
         yield* Effect.addFinalizer(() => server.kill('SIGKILL').pipe(Effect.ignore))
         // The first line is the http URL, the second the ws URL: the transport is bound and the first plugin load is done.
         yield* server.waitFor(/^ws:\/\//)

@@ -55,7 +55,7 @@ describe('a hot reload under notre serve rewrites the generated command manifest
         const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SHARED_SERVER: 'off', NOTRECODE_SECRET_T: 'token' }
 
         const server = yield* spawner.spawn(
-          ChildProcess.make(process.execPath, [entry, 'serve', '--port', '0'], { cwd: home, env, extendEnv: true, killSignal: 'SIGKILL' }),
+          ChildProcess.make(process.execPath, [entry, 'serve', '--no-hot', '--port', '0'], { cwd: home, env, extendEnv: true, killSignal: 'SIGKILL' }),
         )
         yield* Effect.addFinalizer(() => Effect.sync(() => globalThis.process.kill(Number(server.pid), 'SIGKILL')).pipe(Effect.ignore))
         // Every line the server wrote, kept for a failure that has to say why nothing happened.

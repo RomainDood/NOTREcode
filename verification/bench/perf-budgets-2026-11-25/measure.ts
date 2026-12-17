@@ -250,7 +250,7 @@ const program = Effect.gen(function* () {
       Effect.gen(function* () {
         const started = yield* Clock.currentTimeMillis
         const handle = yield* spawner.spawn(
-          ChildProcess.make(variant.command[0] ?? '', [...variant.command.slice(1), 'serve', '--port', '0'], {
+          ChildProcess.make(variant.command[0] ?? '', [...variant.command.slice(1), 'serve', '--no-hot', '--port', '0'], {
             cwd: project,
             env: { ...serveVariant(variant).env, ...(yield* testOwnerEnv) },
             extendEnv: true,

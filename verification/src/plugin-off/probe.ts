@@ -168,7 +168,7 @@ export const dependentsGraph = Effect.fn('plugin-off dependents graph')(function
 const serve = Effect.fn('plugin-off serve')(function* (options: { readonly binaries: Binaries; readonly install: Install }) {
   const path = yield* Path.Path
   const fs = yield* FileSystem.FileSystem
-  const handle = yield* spawnCli({ ...options, args: ['serve', '--port', '0'] })
+  const handle = yield* spawnCli({ ...options, args: ['serve', '--no-hot', '--port', '0'] })
   const stderr = yield* Ref.make('')
   yield* handle.stderr.pipe(
     Stream.decodeText,

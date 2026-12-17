@@ -60,12 +60,12 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
     // Breaker finding B7 (plans/work/true-hmr.md): an editor's atomic save (write a temporary file, rename it over the
     // source) blinded Node's recursive watch on Linux after the first rename, so the second save was never served.
     it.effect(
-      'a built-in saved by an atomic rename-save twice serves both edits',
+      'a built-in on the default hot server saved by an atomic rename-save twice serves both edits',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const metadata = yield* checkoutFile(launcherMetadata)
-          const served = yield* servedHome({ args: ['--hot'] })
+          const served = yield* servedHome({ args: [] })
           assert.isTrue(yield* contributionsSay(served.call, launcherDescription), 'the launcher as booted')
           const save = (edited: string) =>
             Effect.gen(function* () {
@@ -87,6 +87,19 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
             '60 seconds',
             served.failure('the second rename-save to be served'),
           )
+        }).pipe(Effect.scoped),
+      300_000,
+    )
+
+    it.effect(
+      '--no-hot opts out: the server records hot false',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const served = yield* servedHome({ args: ['--no-hot'] })
+          const record = yield* fs.readFileString(path.join(served.home, 'servers', 'served.json'))
+          assert.include(record, '"hot":false', 'the served record keeps the opt-out')
         }).pipe(Effect.scoped),
       300_000,
     )

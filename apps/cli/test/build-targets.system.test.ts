@@ -107,7 +107,7 @@ const serveFromSource = (options: { readonly project: string; readonly home: str
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const child = yield* spawner.spawn(
-      ChildProcess.make('node', [path.join(options.project, 'apps/cli/src/main.ts'), 'serve', '--port', '0'], {
+      ChildProcess.make('node', [path.join(options.project, 'apps/cli/src/main.ts'), 'serve', '--no-hot', '--port', '0'], {
         env: { NOTRECODE_HOME: options.home, NOTRECODE_PROJECT: options.home, NOTRECODE_SECRET_TRIAL: options.secret },
         extendEnv: true,
         stdin: 'ignore',

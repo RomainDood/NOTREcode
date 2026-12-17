@@ -176,7 +176,7 @@ const servedThenRestarted = (options: { readonly root: string; readonly own: str
     yield* fs.copy(options.own, served)
     yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(setupLeft({}), null, 2)}\n`)
     const env = { NOTRECODE_SHARED_SERVER: 'off', NOTRECODE_SERVE_PROBATION_MS: '2000', NOTRECODE_WEB_DIST: served }
-    const serve = yield* startOwnedServe({ bundle: cliEntry, home, cwd: project, env })
+    const serve = yield* startOwnedServe({ bundle: cliEntry, home, cwd: project, env, args: ['--no-hot'] })
     yield* Effect.addFinalizer(() => serve.closeOwnerPipe)
     const browser = yield* Effect.acquireRelease(
       Effect.promise(() => chromium.launch()),
@@ -195,7 +195,7 @@ const servedThenRestarted = (options: { readonly root: string; readonly own: str
     yield* fs.remove(served, { recursive: true })
     yield* fs.copy(options.next, served)
     // The successor runs with this command's environment: the same web directory, which now holds the next build.
-    const restarted = yield* runNotre({ bundle: cliEntry, home, cwd: project, args: ['serve', '--restart', '--json'], env })
+    const restarted = yield* runNotre({ bundle: cliEntry, home, cwd: project, args: ['serve', '--restart', '--no-hot', '--json'], env })
 
     assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
     return { page, loads: () => loads, url } satisfies Opened

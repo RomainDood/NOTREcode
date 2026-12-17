@@ -1,7 +1,7 @@
 import type { Invocation } from '@notrecode/kernel/invocation'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { Clock, Duration, Effect, FiberMap } from 'effect'
+import { Clock, Duration, Effect, FiberMap, Semaphore } from 'effect'
 import { callModel } from './engine.ts'
 
 /**
@@ -13,7 +13,7 @@ import { callModel } from './engine.ts'
  * there; providers that report no cache usage never count as a miss. Measured in plugins/agent-loop/README.md.
  */
 export interface CacheWarmer {
-  /** After a model step answered on a root thread: ping `request` again before its cache expires. */
+  /** After a model step answered on a thread: ping `request` again before its cache expires. */
   readonly arm: (input: {
     readonly threadId: string
     readonly request: ModelRequest
@@ -31,9 +31,10 @@ export const nextPing = (input: { readonly armed: number; readonly sent: number;
   return due < input.armed + input.duration ? due : undefined
 }
 
-/** Pings run in the plugin's scope: closing the plugin interrupts them all. */
-export const makeCacheWarmer = Effect.gen(function* () {
+/** Pings run in the plugin's scope, at most `concurrency` in flight across all threads. */
+export const makeCacheWarmer = Effect.fn('make cache warmer')(function* (concurrency: number) {
   const loops = yield* FiberMap.make<string>()
+  const gates = Semaphore.makeUnsafe(Math.max(1, concurrency))
 
   const warm = (input: Parameters<CacheWarmer['arm']>[0]) =>
     Effect.gen(function* () {
@@ -45,10 +46,12 @@ export const makeCacheWarmer = Effect.gen(function* () {
         if (due === undefined) return
         yield* Effect.sleep(Duration.millis(Math.max(0, due - (yield* Clock.currentTimeMillis))))
         sent = yield* Clock.currentTimeMillis
-        const answer = yield* callModel({ request: ping, as: input.as }).pipe(
-          Effect.catchCause(cause => Effect.as(Effect.logWarning('cache warm ping failed', { threadId: input.threadId, cause }), undefined)),
-          Effect.withSpan('cache warm ping', { attributes: { threadId: input.threadId, model: input.request.model } }),
-        )
+        const answer = yield* gates
+          .withPermits(1)(callModel({ request: ping, as: input.as }))
+          .pipe(
+            Effect.catchCause(cause => Effect.as(Effect.logWarning('cache warm ping failed', { threadId: input.threadId, cause }), undefined)),
+            Effect.withSpan('cache warm ping', { attributes: { threadId: input.threadId, model: input.request.model } }),
+          )
         const usage = answer?.finish?.usage
         if (answer === undefined || (usage !== undefined && usage.cacheWriteTokens > usage.cachedTokens)) return
       }

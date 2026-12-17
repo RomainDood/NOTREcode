@@ -29,6 +29,9 @@ const mistralCatalog: ReadonlyArray<CatalogEntry> = [
   { name: 'ministral-3b-latest', price: dollarsPerMillion(0.1, 0.1, 0.01), vision: true },
   // Codestral: 256 000 context, 4 096 maximum output, text and PDF input (no images), so `vision` stays off.
   { name: 'codestral-latest', price: dollarsPerMillion(0.3, 0.9, 0.03) },
+  // DeepSeek V4.1 Flash served by Mistral (the model-fallback lane when OpenCode Go quota is spent): 1 048 576 context,
+  // 128 000 maximum output, priced from the bundled catalog.
+  { name: 'deepseek-v4-1-flash-1017', price: dollarsPerMillion(0.3, 1.2, 0.007) },
 ]
 
 /** `mistral/<model>` over Chat Completions on an API-key account; `baseUrl` on an account points it at a gateway. */

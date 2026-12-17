@@ -80,6 +80,8 @@ const PromptCacheSettings = Schema.Struct({
       duration: Schema.optionalKey(PositiveCount),
       /** Prompts under this many tokens are not warmed: their miss costs little. Default 50000. */
       minTokens: Schema.optionalKey(Count),
+      /** Most warm pings in flight at once across every thread (root and delegated). Default 4. */
+      concurrency: Schema.optionalKey(PositiveCount),
     }),
   ),
   /**

@@ -334,13 +334,18 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                   ),
                 )
               }
-              // A step's `while` sees the failure before it: a retryable one moves on, and so does a refused account when
-              // this step is paid by another account nobody refused yet.
-              const tries = (step: RouteAttemptPlan) => (error: unknown) =>
-                isRetryable(error) || (isAccountRefusal(error) && step.account !== null && !refused.has(step.account))
+              // A step's `while` sees the failure before it. A refused account moves on to a step paid by another account
+              // nobody refused yet. A transient failure (overloaded, rate limited, …) never switches accounts mid-thread:
+              // each account has its own prompt cache, so a thread stays on the account it is warm on and the caller's
+              // retry (or this route's) waits the failure out instead of paying a cold prompt on another account.
+              const tries = (from: RouteAttemptPlan, to: RouteAttemptPlan) => (error: unknown) => {
+                if (isAccountRefusal(error)) return to.account !== null && !refused.has(to.account)
+                if (!isRetryable(error)) return false
+                return to.account === from.account
+              }
               const plan = ExecutionPlan.make(
                 { provide: Context.empty(), attempts, while: isRetryable },
-                ...rest.map(step => ({ provide: Context.empty(), attempts, while: tries(step) })),
+                ...rest.map((step, index) => ({ provide: Context.empty(), attempts, while: tries(steps[index] ?? first, step) })),
               )
               const attempted = Stream.unwrap(
                 Effect.gen(function* () {

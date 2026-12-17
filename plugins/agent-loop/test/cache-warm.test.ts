@@ -1,8 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { human as asHuman } from '@notrecode/kernel-test/invocation'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { Deferred, Effect, type Scope } from 'effect'
 import { nextPing } from '../src/cache-warm.ts'
 import { agentRun } from '../src/index.ts'
@@ -65,6 +67,45 @@ describe('prompt cache keep-warm', () => {
     }),
   )
 
+  live('a delegated thread is kept warm the same way as a root thread', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const requests: Array<ModelRequest> = []
+      const pinged = Deferred.makeUnsafe<ModelRequest>()
+      const record = (request: ModelRequest) => {
+        requests.push(request)
+        if (request.purpose === 'cache-warm') Deferred.doneUnsafe(pinged, Effect.succeed(request))
+        return { text: ['ok'], usage }
+      }
+      let childId = ''
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: {
+            defaultModel: model,
+            promptCache: { warm: { enabled: true, lifetimes: { 'scripted/*': 1 }, duration: 30, minTokens: 0, concurrency: 1 } },
+          },
+          turns: [record, record, record],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const human = (thread: string) => withInvocation(asHuman('local', { scope: { thread }, correlationId: `lineage-${thread}` }))
+          const parent = yield* kernel.invoke(threadsCreate, { title: 'parent' })
+          const child = yield* kernel.invoke(threadsCreate, { title: 'executor child' }).pipe(human(parent.id))
+          yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'delegation' }).pipe(human(parent.id))
+          childId = child.id
+          yield* kernel.invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: 'hello' }] })
+          assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: child.id, wait: true })).state, 'completed')
+          yield* Deferred.await(pinged)
+        }),
+      )
+      const ping = requests.find(request => request.purpose === 'cache-warm')
+      assert.isDefined(ping, 'the delegated thread was pinged')
+      assert.strictEqual(ping.cache?.key, childId, 'the ping keeps the delegated thread as its cache and conversation key')
+    }),
+  )
+
   it('is on by default on the measured routes only, and never warms a model no pattern names', () => {
     const lifetime = (settings: AgentLoopSettings, of: string) => resolveSettings(settings).promptCache.warmLifetime(of)
     assert.strictEqual(lifetime({}, 'anthropic/claude-opus-5-5'), 300_000)
@@ -77,5 +118,7 @@ describe('prompt cache keep-warm', () => {
     assert.strictEqual(lifetime({ promptCache: { warm: { lifetimes: { 'scripted/*': 1 } } } }, model), 1_000, 'a custom table replaces the default')
     assert.isUndefined(lifetime({ promptCache: { warm: { enabled: false, lifetimes: { 'scripted/*': 1 } } } }, model))
     assert.strictEqual(lifetime({ promptCache: { warm: { enabled: true } } }, 'anthropic/claude-opus-5-5'), 300_000)
+    assert.strictEqual(resolveSettings({}).promptCache.warmConcurrency, 4)
+    assert.strictEqual(resolveSettings({ promptCache: { warm: { concurrency: 2 } } }).promptCache.warmConcurrency, 2)
   })
 })

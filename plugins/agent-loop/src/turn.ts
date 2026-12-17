@@ -653,7 +653,6 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           warmLifetime !== undefined &&
           !replaying &&
           !answer.interrupted &&
-          prompt.ancestors === 0 &&
           (answer.finish?.usage.inputTokens ?? 0) >= cache.warmMinTokens
         )
           yield* deps.warmer.arm({ threadId: input.threadId, request: call.request, as, lifetime: warmLifetime, duration: cache.warmDuration })

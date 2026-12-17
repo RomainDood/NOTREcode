@@ -122,7 +122,8 @@ const routePinned = (next: Next, request: ModelRequest, account: string): Stream
 /**
  * Pins the selected account on the request; when the provider refuses it for quota or credentials before any part
  * streamed, records the refusal (accounts.markRefused) and tries the next one. Band `default` sits inside the models
- * fallback chain (`resilience`), so every account of a model is tried before another model.
+ * fallback chain (`resilience`), so every account of a model is tried before another model. A named conversation
+ * (`cache.key`) routes sticky: its previous account stays while usable.
  */
 const routeAccounts = (next: Next, request: ModelRequest): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> => {
   if (request.account !== undefined) return routePinned(next, request, request.account)
@@ -131,34 +132,46 @@ const routeAccounts = (next: Next, request: ModelRequest): Stream.Stream<ModelPa
     Effect.gen(function* () {
       if ((yield* apiAccountsFor(provider)).length === 0) return next(request)
       const kernel = yield* Kernel
+      // A thread keeps the account it was routed to while that account stays usable: each account has its own prompt
+      // cache, so a call that switched accounts mid-conversation would pay a cold prompt. Only a refused or spent
+      // account moves the thread to another one, which then stays sticky too.
+      const thread = request.cache?.key
 
       const attempt = (exclude: ReadonlyArray<string>): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =>
         Stream.unwrap(
           Effect.gen(function* () {
-            const selection = yield* kernel.invoke(accountsSelect, { kind: 'api', provider, model: request.model, exclude: [...exclude] }).pipe(
-              Effect.catchTag('NoAccountAvailable', error =>
-                Effect.fail(
-                  new ModelError({
-                    model: request.model,
-                    provider,
-                    reason: exclude.length > 0 ? 'quota' : 'missing-account',
-                    message: `no usable ${provider} account: ${error.skipped.map(entry => `${entry.account} (${entry.reason})`).join('; ')}. ${error.hint}`,
-                    hint: error.hint,
-                  }),
+            const selection = yield* kernel
+              .invoke(accountsSelect, {
+                kind: 'api',
+                provider,
+                model: request.model,
+                exclude: [...exclude],
+                ...(thread === undefined ? {} : { thread, strategy: 'sticky' }),
+              })
+              .pipe(
+                Effect.catchTag('NoAccountAvailable', error =>
+                  Effect.fail(
+                    new ModelError({
+                      model: request.model,
+                      provider,
+                      reason: exclude.length > 0 ? 'quota' : 'missing-account',
+                      message: `no usable ${provider} account: ${error.skipped.map(entry => `${entry.account} (${entry.reason})`).join('; ')}. ${error.hint}`,
+                      hint: error.hint,
+                    }),
+                  ),
                 ),
-              ),
-              Effect.catchTag(accountErrorTags, error =>
-                Effect.fail(
-                  new ModelError({
-                    model: request.model,
-                    provider,
-                    reason: 'missing-account',
-                    message: `could not choose a ${provider} account (${error._tag}); ${error.hint}`,
-                    hint: error.hint,
-                  }),
+                Effect.catchTag(accountErrorTags, error =>
+                  Effect.fail(
+                    new ModelError({
+                      model: request.model,
+                      provider,
+                      reason: 'missing-account',
+                      message: `could not choose a ${provider} account (${error._tag}); ${error.hint}`,
+                      hint: error.hint,
+                    }),
+                  ),
                 ),
-              ),
-            )
+              )
             const account = selection.account.id
             const streamed = yield* Ref.make(false)
 

@@ -198,6 +198,28 @@ describe('models.invoke through API-key accounts', () => {
     }),
   )
 
+  it.effect('a thread keeps its account while usable and moves only when it is spent, staying there after it returns', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const okEnv = { KEY_A: `${sentinel}-ok-a`, KEY_B: `${sentinel}-ok-b` }
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyed(hits), aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_A', priority: 0 })
+      yield* kernel.invoke(accountsAdd, { id: 'key-b', kind: 'api', provider: 'keyed', secret: 'secret:KEY_B', priority: 1 })
+      const call = (thread: string) =>
+        Stream.runCollect(kernel.stream(modelsInvoke, { model: 'keyed/m', cache: { key: thread }, messages: [{ role: 'user', content: 'hi' }] })).pipe(
+          withEnv(okEnv),
+          Effect.map(parts => parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')),
+        )
+      assert.strictEqual(yield* call('thread-1'), 'paid by key-a')
+      yield* kernel.invoke(accountsMarkRefused, { account: 'key-a', refusal: 'quota', message: 'spent', until: 4_000_000_000_000 })
+      assert.strictEqual(yield* call('thread-1'), 'paid by key-b', 'a spent account moves the thread to the next usable one')
+      yield* kernel.invoke(accountsMarkRefused, { account: 'key-a', refusal: 'quota', message: 'spent', until: 0 })
+      assert.strictEqual(yield* call('thread-1'), 'paid by key-b', 'the thread stays on the account it moved to, not back to priority')
+      assert.strictEqual(yield* call('thread-2'), 'paid by key-a', 'another thread still starts at priority')
+      assert.deepStrictEqual(hits, ['key-a', 'key-b', 'key-b', 'key-a'])
+    }),
+  )
+
   it.effect('a pinned managed account is checked before its secret: provider, enabled and auth, then a healthy one pays', () =>
     Effect.gen(function* () {
       const hits: Array<string> = []

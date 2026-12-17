@@ -104,6 +104,7 @@ describe('the Mistral API-key provider', () => {
             'mistral/ministral-8b-latest',
             'mistral/ministral-3b-latest',
             'mistral/codestral-latest',
+            'mistral/deepseek-v4-1-flash-1017',
           ],
         )
         const large = listed[0]

@@ -21,7 +21,7 @@ const paying: ModelsSettings = {
   accounts: [mathias, mine, bob].map(id => ({ id, provider: 'go', apiKey: 'secret:GO_KEY' })),
 }
 
-type Outcome = 'quota' | 'rate-limited' | 'auth'
+type Outcome = 'quota' | 'rate-limited' | 'overloaded' | 'auth'
 
 /** A provider whose answer depends on the model and account a call was pinned to, recording each call it saw. */
 const byAccount = (answers: Record<string, Outcome | string>) => {
@@ -35,7 +35,7 @@ const byAccount = (answers: Record<string, Outcome | string>) => {
         const call = `${request.model}@${request.account ?? 'none'}`
         seen.push(call)
         const answer = answers[call] ?? answers[request.account ?? 'none'] ?? 'no answer scripted'
-        return answer === 'quota' || answer === 'rate-limited' || answer === 'auth' ? { fail: answer } : { text: [answer] }
+        return answer === 'quota' || answer === 'rate-limited' || answer === 'overloaded' || answer === 'auth' ? { fail: answer } : { text: [answer] }
       },
     ],
   })
@@ -55,12 +55,33 @@ describe('account routes', () => {
     }),
   )
 
-  it.effect('any account: every usable account in turn, so a rate limit on one moves to the next', () =>
+  it.effect('any account: a spent first account moves to the next usable one', () =>
     Effect.gen(function* () {
-      const provider = byAccount({ [mathias]: 'rate-limited', [mine]: 'from mine' })
+      const provider = byAccount({ [mathias]: 'quota', [mine]: 'from mine' })
       const kernel = yield* modelsKernel([provider.plugin], paying)
       assert.strictEqual(textOf(yield* collect(kernel, routed({ model: flash }))), 'from mine')
       assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`, `${flash}@${mine}`])
+    }),
+  )
+
+  it.effect('a transient failure keeps the thread on its account instead of switching to the next one', () =>
+    Effect.gen(function* () {
+      const provider = byAccount({ [mathias]: 'overloaded', [mine]: 'from mine' })
+      const kernel = yield* modelsKernel([provider.plugin], paying)
+      const error = yield* Effect.flip(collect(kernel, routed({ model: flash })))
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.reason, 'overloaded')
+      assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`], 'the other account was never asked')
+    }),
+  )
+
+  it.effect('a transient failure may change the model while staying on the same account', () =>
+    Effect.gen(function* () {
+      const provider = byAccount({ [`${flash}@${mathias}`]: 'overloaded', [`${glm}@${mathias}`]: 'glm on mathias' })
+      const kernel = yield* modelsKernel([provider.plugin], paying)
+      const parts = yield* collect(kernel, routed({ model: flash, account: mathias }, { model: glm, account: mathias }))
+      assert.strictEqual(textOf(parts), 'glm on mathias')
+      assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`, `${glm}@${mathias}`])
     }),
   )
 
@@ -104,9 +125,9 @@ describe('account routes', () => {
     }),
   )
 
-  it.effect('a models.fallbacks chain names the account paying for its next entry', () =>
+  it.effect('a models.fallbacks chain names the account paying for its next entry after a refusal', () =>
     Effect.gen(function* () {
-      const provider = byAccount({ [`${flash}@${mathias}`]: 'rate-limited', [`${glm}@${bob}`]: 'glm on bob' })
+      const provider = byAccount({ [`${flash}@${mathias}`]: 'quota', [`${glm}@${bob}`]: 'glm on bob' })
       const kernel = yield* modelsKernel([provider.plugin], {
         ...paying,
         fallbacks: [
@@ -118,6 +139,60 @@ describe('account routes', () => {
       })
       assert.strictEqual(textOf(yield* collect(kernel, ask(flash, 'hi'))), 'glm on bob')
       assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`, `${glm}@${bob}`])
+    }),
+  )
+
+  it.effect('a models.fallbacks chain changes model on the same account after a transient failure', () =>
+    Effect.gen(function* () {
+      const provider = byAccount({ [`${flash}@${mathias}`]: 'rate-limited', [`${glm}@${mathias}`]: 'glm on mathias' })
+      const kernel = yield* modelsKernel([provider.plugin], {
+        ...paying,
+        fallbacks: [
+          [
+            { model: flash, account: mathias },
+            { model: glm, account: mathias },
+          ],
+        ],
+      })
+      assert.strictEqual(textOf(yield* collect(kernel, ask(flash, 'hi'))), 'glm on mathias')
+      assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`, `${glm}@${mathias}`])
+    }),
+  )
+
+  it.effect('the failover order is route config: spent OpenCode Go accounts move that model, and only that model, to Mistral', () =>
+    Effect.gen(function* () {
+      const mistralModel = 'mi/deepseek-v4-1-flash-1017'
+      const mistralAccount = 'mi_mistral'
+      const mistralSeen: Array<string> = []
+      const mistral = scriptedModels({
+        provider: 'mi',
+        models: ['deepseek-v4-1-flash-1017'],
+        repeat: true,
+        turns: [
+          request => {
+            mistralSeen.push(`${request.model}@${request.account ?? 'none'}`)
+            return { text: ['from mistral'] }
+          },
+        ],
+      })
+      const go = byAccount({ none: 'quota', [mathias]: 'quota', [mine]: 'quota', [bob]: 'quota' })
+      const kernel = yield* modelsKernel([go.plugin, mistral], {
+        accounts: [...(paying.accounts ?? []), { id: mistralAccount, provider: 'mi', apiKey: 'secret:MI_KEY' }],
+        fallbacks: [
+          [
+            { model: flash, account: mathias },
+            { model: flash, account: mine },
+            { model: mistralModel, account: mistralAccount },
+          ],
+        ],
+      })
+      assert.strictEqual(textOf(yield* collect(kernel, ask(flash, 'hi'))), 'from mistral')
+      assert.deepStrictEqual(go.seen, [`${flash}@${mathias}`, `${flash}@${mine}`])
+      assert.deepStrictEqual(mistralSeen, [`${mistralModel}@${mistralAccount}`])
+
+      const otherModelError = yield* Effect.flip(collect(kernel, ask(glm, 'hi')))
+      assert(otherModelError._tag === 'ModelError')
+      assert.deepStrictEqual(mistralSeen, [`${mistralModel}@${mistralAccount}`], 'another model keeps its own route and never goes to Mistral')
     }),
   )
 })

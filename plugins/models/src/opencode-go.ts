@@ -4,9 +4,11 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The routing header OpenCode Go requires on every request: without it the gateway answers `MissingSessionID`.
- * One per process is enough; the gateway only uses it to route one conversation's requests together.
+ * It names one conversation (DSH's pi-ai sets it from the session id), so each thread gets its own stable routing
+ * identity and the gateway keeps that conversation's requests together. A call with no conversation key (a model list
+ * read) falls back to one id for this process.
  */
-const sessionId = WallClock.randomId()
+const untaggedSessionId = WallClock.randomId()
 
 /**
  * `opencode-go/<model>` through the subscription's OpenAI-compatible gateway. Needs an API-key account, never a CLI token.
@@ -17,7 +19,7 @@ export const opencodeGoProvider = (options: { readonly catalog?: ReadonlyArray<C
   openAiCompatibleProvider({
     id: 'opencode-go',
     baseUrl: 'https://opencode.ai/inference/go/openai/v1',
-    headers: { 'x-opencode-session': sessionId },
+    headers: request => ({ 'x-opencode-session': request.cache?.key ?? untaggedSessionId }),
     reasoning: 'reasoning_effort',
     listModels: false,
     catalog: options.catalog ?? [{ name: 'deepseek-v4.1-flash', price: dollarsPerMillion(0.15, 0.6, 0.003), vision: true }],

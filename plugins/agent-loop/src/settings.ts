@@ -114,6 +114,8 @@ interface ResolvedPromptCache {
   /** How long after the last real request warming stops, in milliseconds. */
   readonly warmDuration: number
   readonly warmMinTokens: number
+  /** Most warm pings in flight at once across every thread. */
+  readonly warmConcurrency: number
   /** The provider cache lifetime (ms) for `model` from the shared `warm.lifetimes` table; undefined when no pattern names it. */
   readonly lifetime: (model: string) => number | undefined
   /** `promptCache.preExpiryCompaction.enabled` with caching on. */
@@ -277,6 +279,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     warmLifetime: model => (warmOn ? lifetimeOf(model) : undefined),
     warmDuration: (warm?.duration ?? 1800) * 1000,
     warmMinTokens: warm?.minTokens ?? 50_000,
+    warmConcurrency: warm?.concurrency ?? 4,
     lifetime: model => (cacheEnabled ? lifetimeOf(model) : undefined),
     preExpiryOn: cacheEnabled && preExpiry?.enabled === true,
     preExpiryMinTokens: preExpiry?.minTokens ?? PreExpiryCache.minTokens,

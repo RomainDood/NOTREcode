@@ -1,7 +1,10 @@
 import { Effect, Option, type Redacted, Schema, Stream } from 'effect'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
-import type { Account, ReasoningEffort } from './contracts.ts'
+import type { Account, ModelRequest, PromptCache, ReasoningEffort } from './contracts.ts'
 import { type CatalogEntry, defineProvider } from './provider.ts'
+
+/** Static headers for every request, or a function of the call's cache hint (its conversation key). */
+type CompatibleHeaders = Readonly<Record<string, string>> | ((request: { readonly cache?: PromptCache | undefined }) => Readonly<Record<string, string>>)
 
 export interface CompatibleOptions {
   /** Provider prefix and `matchKey`, e.g. `deepseek`. */
@@ -11,8 +14,8 @@ export interface CompatibleOptions {
   readonly catalog: ReadonlyArray<CatalogEntry>
   /** How the server takes a reasoning effort; omitted means it does not (the model decides). */
   readonly reasoning?: 'reasoning-object' | 'reasoning_effort'
-  /** Extra headers on every request, for a gateway that needs a session or routing header. */
-  readonly headers?: Readonly<Record<string, string>>
+  /** Extra headers on every request, for a gateway that needs a session or routing header. A function derives them per call. */
+  readonly headers?: CompatibleHeaders
   /** Vision for models the catalog does not list (a local vision model). Default false. */
   readonly vision?: boolean
   /**
@@ -160,13 +163,17 @@ const withCacheRead = (response: HttpClientResponse.HttpClientResponse): HttpCli
   return HttpClientResponse.fromWeb(response.request, new Response(body, { status: response.status, headers }))
 }
 
+/** The headers one call sends: the options' static map, or what their function derives for this call's cache hint. */
+const headersOf = (headers: CompatibleHeaders | undefined, request: Pick<ModelRequest, 'cache'>): Readonly<Record<string, string>> | undefined =>
+  typeof headers === 'function' ? headers(request) : headers
+
 /** `GET <baseUrl>/models` with the paying key and the provider's own headers: the chat models the server lists. */
 const listModelsFrom =
   (options: CompatibleOptions) => (call: { readonly account: Account | undefined; readonly apiKey: Redacted.Redacted<string> | undefined }) =>
     Effect.gen(function* () {
       const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
       const base = (call.account?.baseUrl ?? options.baseUrl).replace(/\/+$/u, '')
-      const request = HttpClientRequest.get(`${base}/models`).pipe(HttpClientRequest.setHeaders(options.headers ?? {}))
+      const request = HttpClientRequest.get(`${base}/models`).pipe(HttpClientRequest.setHeaders(headersOf(options.headers, {}) ?? {}))
       const response = yield* http.execute(call.apiKey === undefined ? request : HttpClientRequest.bearerToken(request, call.apiKey))
 
       return chatModels(yield* HttpClientResponse.schemaBodyJson(ModelList)(response))
@@ -187,7 +194,7 @@ export const openAiCompatibleProvider = (options: CompatibleOptions) =>
       Effect.gen(function* () {
         // The provider SDK loads on the first call, not at boot (plans/03-harness.md "Performance budgets").
         const { OpenAiClient, OpenAiLanguageModel } = yield* Effect.promise(() => import('@effect/ai-openai-compat'))
-        const headers = options.headers
+        const headers = headersOf(options.headers, call.request)
         const client = yield* OpenAiClient.make({
           apiKey: call.apiKey,
           apiUrl: call.account?.baseUrl ?? options.baseUrl,

@@ -9,7 +9,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { sqlUsageStore, usagePlugin } from '@notrecode/observability'
 import { usageDashboard, usageRequests } from '@notrecode/observability/usage'
-import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
+import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { LoadDashboard, LoadQuota, LoadRequests, UsageEvents, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
@@ -83,18 +83,35 @@ const seed = (kernel: KernelShape) =>
     })
   })
 
+const window = UsageUrl.windowOf(defaultFilters, now)
+
+/** The three `usage.report` groupings the cache hit card draws, from the same kernel as the dashboard. */
+const cacheOf = (kernel: KernelShape) =>
+  Effect.map(
+    Effect.all({
+      model: kernel.invoke(usageReport, { groupBy: 'model', ...window }),
+      account: kernel.invoke(usageReport, { groupBy: 'account', ...window }),
+      harness: kernel.invoke(usageReport, { groupBy: 'participant', ...window }),
+    }),
+    reports => ({ model: reports.model.groups, account: reports.account.groups, harness: reports.harness.groups }),
+  )
+
 const dashboardOf = (kernel: KernelShape) =>
   Effect.map(
-    kernel.invoke(usageDashboard, {
-      ...UsageUrl.windowOf(defaultFilters, now),
-      grain: 'day',
-      group: 'model',
-      utcOffsetMinutes: -new Date(now).getTimezoneOffset(),
-    }),
-    dashboard =>
+    Effect.all([
+      kernel.invoke(usageDashboard, {
+        ...window,
+        grain: 'day',
+        group: 'model',
+        utcOffsetMinutes: -new Date(now).getTimezoneOffset(),
+      }),
+      cacheOf(kernel),
+    ]),
+    ([dashboard, cache]) =>
       UsageMessage.LoadedDashboard({
         key: UsageUrl.dashboardKey(defaultFilters),
         dashboard,
+        cache,
         titles: { t1: 'Port the usage page', t2: 'Fix the web build' },
         now,
       }),
@@ -141,6 +158,28 @@ describe('Usage overview over the real store', () => {
         .toExist()
         .click(HtmlLocator.role('button', { name: /Port the usage page/ }))
         .emitted(UsageEvents.RunCommand({ command: 'thread.open', input: { threadId: 't1', title: 'Port the usage page' } }))
+    }).pipe(Effect.provide(store)),
+  )
+
+  it.effect('draws cache hit per model, account and harness from the window’s usage reports', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const kernel = yield* realKernel
+      yield* seed(kernel)
+      const s = yield* HtmlScene.make(UsageNoDeps, {})
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, usageUrl.defaults)
+        .resolve(LoadDashboard, yield* dashboardOf(kernel))
+        .expect(Locator.attr('id', 'usage-cache-hit'))
+        .toExist()
+        .expect(Locator.attr('data-part', 'usage-cache-row'))
+        .toExist()
+        .expect(Locator.attr('data-group', 'model'))
+        .toExist()
+        .expect(Locator.text('Harness'))
+        .toExist()
+        .expect(Locator.text('60%'))
+        .toExist()
     }).pipe(Effect.provide(store)),
   )
 

@@ -68,6 +68,7 @@ const pending = (tab: UsageTab, filters: UsageFilters, requests: RequestFilters)
   dashboardKey: UsageUrl.dashboardKey(filters),
   dashboardLoading: tab === 'overview' || tab === 'quota',
   dashboardError: '',
+  cache: null,
   requestsKey: UsageUrl.requestsKey(filters, requests, 0),
   requestsLoading: tab === 'requests',
   requestsError: '',
@@ -231,6 +232,7 @@ export const UsageNoDeps = UsageDef.make({
       moreNumbers: false,
       breakdown: false,
       dashboard: null,
+      cache: null,
       requests: null,
       requestsTotal: 0,
       outcomes: { succeeded: 0, failed: 0, aborted: 0 },
@@ -336,9 +338,16 @@ export const UsageNoDeps = UsageDef.make({
       $.emit(UsageEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId, title } }, intent ?? 'current'))),
     ClickedStartThread: $ => $.emit(UsageEvents.RunCommand({ command: 'thread.new', input: {} })),
     ClickedOpenAccounts: $ => $.emit(UsageEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
-    LoadedDashboard: ($, { key, dashboard, titles, now }) =>
+    LoadedDashboard: ($, { key, dashboard, titles, now, cache }) =>
       key === $.model.dashboardKey
-        ? $.evolve({ dashboard, titles: Object.keys(titles).length === 0 ? $.model.titles : titles, now, dashboardLoading: false, dashboardError: '' })
+        ? $.evolve({
+            dashboard,
+            cache: cache ?? $.model.cache,
+            titles: Object.keys(titles).length === 0 ? $.model.titles : titles,
+            now,
+            dashboardLoading: false,
+            dashboardError: '',
+          })
         : $,
     LoadedRequests: ($, { key, requests, total, outcomes, titles, append, now }) =>
       key === $.model.requestsKey

@@ -200,6 +200,24 @@ export const OperationRow = Schema.Struct({
 export type OperationRow = typeof OperationRow.Type
 const decodeOperations = Schema.decodeUnknownEffect(Schema.Struct({ operations: Schema.Array(OperationRow) }))
 
+/** One row of the cache hit card: `usage.report`'s group for a model, an account or a harness (participant). */
+const UsageCacheRow = Schema.Struct({
+  key: Schema.NullOr(Schema.String),
+  calls: Schema.Number,
+  inputTokens: Schema.Number,
+  cachedTokens: Schema.Number,
+  cacheWriteTokens: Schema.Number,
+})
+type UsageCacheRow = typeof UsageCacheRow.Type
+
+/** Cache hit per model, account and harness (the agent or runtime participant), over the window. */
+const UsageCache = Schema.Struct({
+  model: Schema.Array(UsageCacheRow),
+  account: Schema.Array(UsageCacheRow),
+  harness: Schema.Array(UsageCacheRow),
+})
+const decodeReport = Schema.decodeUnknownEffect(Schema.Struct({ groups: Schema.Array(UsageCacheRow) }))
+
 /** `accounts.list`'s answer, only what the Quota tab draws: ai-accounts depends on this plugin, so it is read by id. */
 export const QuotaAccount = Schema.Struct({
   id: Schema.String,
@@ -263,7 +281,13 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ClickedStartThread: {},
   /** Quota's empty state: the AI accounts panel adds the account whose limits this tab shows. */
   ClickedOpenAccounts: {},
-  LoadedDashboard: { key: Schema.String, dashboard: UsageDashboard, titles: Schema.Record(Schema.String, Schema.String), now: Schema.Number },
+  LoadedDashboard: {
+    key: Schema.String,
+    dashboard: UsageDashboard,
+    titles: Schema.Record(Schema.String, Schema.String),
+    now: Schema.Number,
+    cache: Schema.optionalKey(UsageCache),
+  },
   LoadedRequests: {
     key: Schema.String,
     requests: Schema.Array(UsageEntry),
@@ -293,6 +317,14 @@ const titles = (client: KernelClient['Service']): Effect.Effect<Readonly<Record<
   client.invoke(threadsList, { limit: 200 }).pipe(
     Effect.map(page => Object.fromEntries(page.threads.map(thread => [thread.id, thread.title]))),
     Effect.catch(() => Effect.succeed<Readonly<Record<string, string>>>({})),
+  )
+
+/** One `usage.report` grouping of the window, read by id: the cache hit card splits by model, account and harness. */
+const reportGroup = (client: KernelClient['Service'], groupBy: 'model' | 'account' | 'participant', window: { readonly from: number; readonly to: number }) =>
+  client.invokeById('usage.report', { groupBy, from: window.from, to: window.to }).pipe(
+    Effect.flatMap(decodeReport),
+    Effect.map(report => report.groups),
+    Effect.orElseSucceed((): ReadonlyArray<UsageCacheRow> => []),
   )
 
 const failed = (part: 'dashboard' | 'requests' | 'tools' | 'quota', key: string) => (error: unknown) =>
@@ -335,12 +367,24 @@ export class LoadDashboard extends Command.Service<LoadDashboard>()('usage/LoadD
       return ({ key, filters, withTitles }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
-          const [dashboard, names] = yield* Effect.all(
-            [client.invoke(usageDashboard, dashboardQuery(filters, now)), withTitles === false ? Effect.succeed({}) : titles(client)],
-            { concurrency: 2 },
+          const window = windowOf(filters, now)
+          const [dashboard, names, cache] = yield* Effect.all(
+            [
+              client.invoke(usageDashboard, dashboardQuery(filters, now)),
+              withTitles === false ? Effect.succeed({}) : titles(client),
+              Effect.all(
+                {
+                  model: reportGroup(client, 'model', window),
+                  account: reportGroup(client, 'account', window),
+                  harness: reportGroup(client, 'participant', window),
+                },
+                { concurrency: 3 },
+              ),
+            ],
+            { concurrency: 3 },
           )
 
-          return UsageMessage.LoadedDashboard({ key, dashboard, titles: names, now })
+          return UsageMessage.LoadedDashboard({ key, dashboard, titles: names, now, cache })
         }).pipe(Effect.catch(failed('dashboard', key)))
     }),
   )
@@ -464,6 +508,7 @@ export const UsageShape = Schema.Struct({
   dashboardKey: Schema.String,
   dashboardLoading: Schema.Boolean,
   dashboardError: Schema.String,
+  cache: Schema.NullOr(UsageCache),
   requests: Schema.NullOr(Schema.Array(UsageEntry)),
   requestsTotal: Schema.Number,
   outcomes: Outcomes,

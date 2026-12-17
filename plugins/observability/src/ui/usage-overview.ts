@@ -313,6 +313,67 @@ const tableCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashb
   )
 }
 
+const cacheGroups = [
+  { label: 'Model', key: 'model', dimension: 'model' },
+  { label: 'Account', key: 'account', dimension: 'account' },
+  { label: 'Harness', key: 'harness', dimension: undefined },
+] as const
+
+/** Cache hit per model, account and harness (the agent or runtime a call ran through). */
+const cacheHitCard = (h: Html.H<UsageMsg>, model: UsageModel) => {
+  const cache = model.cache
+  if (cache === null) return null
+  const rows = cacheGroups.flatMap(group => cache[group.key].toSorted((left, right) => right.inputTokens - left.inputTokens).map(row => ({ group, row })))
+  const head = (label: string, number = true) =>
+    h.th
+      .attr('scope', 'col')
+      .class(styles.th, number ? styles.thNumber : '')
+      .children(label)
+  const cell = (value: string) => h.td.class(styles.td, UsageParts.partStyles.number).children(value)
+  return UsageParts.card(
+    h,
+    { id: 'usage-cache-hit', title: 'Cache hit' },
+    rows.length === 0
+      ? h.p.class(panelClasses.note).children('No cached call in this window.')
+      : h.div.class(styles.scroll).children(
+          h.table
+            .attr('id', 'usage-cache-table')
+            .class(styles.table)
+            .children(
+              h.thead(
+                h.tr.children(
+                  head('Group', false),
+                  head('Name', false),
+                  head('Requests'),
+                  head('Prompt'),
+                  head('Cache read'),
+                  head('Cache write'),
+                  head('Cache hit'),
+                ),
+              ),
+              h.tbody(
+                rows.map(({ group, row }) =>
+                  h.tr
+                    .key(`${group.key}:${row.key ?? '(none)'}`)
+                    .attr('data-part', 'usage-cache-row')
+                    .attr('data-group', group.key)
+                    .attr('data-key', row.key ?? '')
+                    .children(
+                      h.td.class(styles.td).children(group.label),
+                      h.td.class(styles.td).children(group.dimension === undefined ? (row.key ?? '–') : UsageParts.named(h, group.dimension, row.key)),
+                      cell(UsageFormat.count(row.calls)),
+                      cell(UsageFormat.tokens(row.inputTokens)),
+                      cell(UsageFormat.tokens(row.cachedTokens)),
+                      cell(UsageFormat.tokens(row.cacheWriteTokens)),
+                      cell(UsageFormat.percent(row.cachedTokens, row.inputTokens)),
+                    ),
+                ),
+              ),
+            ),
+        ),
+  )
+}
+
 /** Monday first: the weekday header starts on the day a week bar starts on. */
 const weekdayIndex = (at: number) => (new Date(at).getDay() + 6) % 7
 const monday = new Date(2024, 0, 1).getTime()
@@ -469,6 +530,7 @@ export const overview = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: Usag
       overTimeCard(h, model, dashboard),
       whereCard(h, model, dashboard),
       tableCard(h, model, dashboard),
+      cacheHitCard(h, model),
       h.div.class(UsageParts.partStyles.twoUp).children(calendarCard(h, model, dashboard), tokensCard ?? null),
       h.div.class(UsageParts.partStyles.twoUp).children(cacheCard ?? null, requestsCard ?? null),
       h.div.class(UsageParts.partStyles.twoUp).children(latencyCard ?? null, topThreadsCard(h, model, dashboard)),

@@ -318,6 +318,12 @@ export class ResumeSetup extends Command.Service<ResumeSetup>()('onboarding/Resu
   )
 }
 
+/**
+ * How long setup waits for the installation to answer a write. The page leaves once its writes are answered, so a server
+ * that wrote the setting but never answered would keep the person on Saving… for good.
+ */
+const answerWithin = '15 seconds'
+
 /** The theme screen's pick, painted at once: a plugin's theme through the page's own painter chunk, with its colours and picture. */
 export class PaintSetupTheme extends Command.Service<PaintSetupTheme>()('onboarding/PaintSetupTheme', {
   args: ThemePick.fields,
@@ -349,6 +355,15 @@ export class SaveSetupTheme extends Command.Service<SaveSetupTheme>()('onboardin
         // By id: config's contracts would make this plugin and config import each other.
         Effect.suspend(() => client.invokeById('config.set', { key: 'web.theme', value: { ...host.stored(), ...picked } })).pipe(
           Effect.as(OnboardingMessage.ThemeSaved()),
+          Effect.timeoutOrElse({
+            duration: answerWithin,
+            orElse: () =>
+              Effect.succeed(
+                OnboardingMessage.ThemeSaveFailed({
+                  message: 'The server did not confirm the theme. If the app opens on another one, pick it in Settings › Appearance.',
+                }),
+              ),
+          }),
           Effect.catch(error => Effect.succeed(OnboardingMessage.ThemeSaveFailed({ message: describeError(error) }))),
         )
     }),
@@ -389,8 +404,9 @@ export class LeaveSetup extends Command.Service<LeaveSetup>()('onboarding/LeaveS
 
       return ({ thread, screen }: { readonly thread: string; readonly screen: string }) =>
         SetupFirstVisit.settle(client).pipe(
+          Effect.timeout(answerWithin),
           Effect.ignore,
-          Effect.andThen(client.invoke(onboardingPlace, { screen }).pipe(Effect.ignore)),
+          Effect.andThen(client.invoke(onboardingPlace, { screen }).pipe(Effect.timeout(answerWithin), Effect.ignore)),
           Effect.andThen(
             Effect.sync(() => {
               SetupAddress.leave(thread)

@@ -1,14 +1,19 @@
 // @vitest-environment happy-dom
-import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
-import { Locator, Story } from '@effect/ui/testing'
+import { HtmlLocator, HtmlPlay, HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story, TestHost } from '@effect/ui/testing'
 import { afterEach, assert, describe, it } from '@effect/vitest'
 import type { OnboardingReport, OnboardingStepStatus } from '../src/contracts.ts'
 import { themeCatalog } from '@notrecode/themes'
-import { Effect } from 'effect'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { PageThemeHost } from '@notrecode/web-plugin/page-theme'
+import { Deferred, Effect } from 'effect'
+import { TestClock } from 'effect/testing'
+import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import {
   KeepSetupProject,
   LeaveSetup,
   LoadOnboarding,
+  Onboarding,
   OnboardingMessage,
   OnboardingNoDeps,
   PaintSetupTheme,
@@ -439,6 +444,51 @@ describe('the setup page', () => {
         .expect(page)
         .toHaveText(/The agent reads this project and explains it/u)
       assert.deepStrictEqual(readStart(), { project: '/work/acme', host: 'build-box' }, 'opening setup changes nothing')
+    }),
+  )
+
+  it.effect('a server that never answers a write does not keep the person on Saving… (#38)', () =>
+    Effect.gen(function* () {
+      const writes: Array<string> = []
+      const [saving, settling, placed] = yield* Effect.all([Deferred.make<void>(), Deferred.make<void>(), Deferred.make<void>()])
+      const kernel = yield* SceneKernel.make({
+        scene: 'setup-unanswered',
+        fixtures: [
+          { operation: 'onboarding.status', reply: { ok: true, output: given } },
+          { operation: 'onboarding.place', reply: { ok: true, output: { screen: 'theme', savedAt: 1 } } },
+        ],
+      })
+      const client: typeof kernel.client = {
+        ...kernel.client,
+        invoke: (operation, input, options) => {
+          const answer = kernel.client.invoke(operation, input, options)
+          return operation.id === 'onboarding.place' ? Effect.ensuring(answer, Deferred.succeed(placed, undefined)) : answer
+        },
+        // The setting may well be written: only the answer is missing.
+        invokeById: (operation, input, options) => {
+          if (operation !== 'config.set') return kernel.client.invokeById(operation, input, options)
+          writes.push(JSON.stringify(input))
+          return Deferred.succeed(writes.length === 1 ? saving : settling, undefined).pipe(Effect.andThen(Effect.never))
+        },
+      }
+      const theme = PageThemeHost.of({
+        stored: () => ({ mode: 'system', name: 'default' }),
+        paint: pick => Effect.succeed({ mode: pick.mode ?? 'system', name: pick.name ?? 'default' }),
+      })
+      const play = yield* HtmlPlay.make(Onboarding, { report: JSON.stringify(given), page: true, screen: 'theme' }).pipe(
+        Effect.provide(TestHost.layer()),
+        Effect.provideService(KernelClient, KernelClient.of(client)),
+        Effect.provideService(PageThemeHost, theme),
+      )
+      yield* play.click(button(/^Dark/u))
+      yield* Deferred.await(saving)
+      yield* play.click(button('Finish later'))
+      yield* play.expect(button('Saving…')).toBeDisabled()
+      yield* TestClock.adjust('15 seconds')
+      yield* Deferred.await(settling)
+      yield* TestClock.adjust('15 seconds')
+      yield* Deferred.await(placed)
+      assert.deepStrictEqual(writes, ['{"key":"web.theme","value":{"mode":"dark","name":"default"}}', '{"key":"web.setupOpens","value":"never"}'])
     }),
   )
 })

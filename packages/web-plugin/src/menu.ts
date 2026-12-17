@@ -71,22 +71,33 @@ const MenuKeyboard = Mount.makeStream(
           cancelScheduled = () => globalThis.clearTimeout(id)
         }
         const focusPopup = (remaining: number) => {
+          if (!node.isConnected || remaining < 0) return
           const popup = popupOf()
-          if (!popup.isConnected) return
+          if (!popup.isConnected || popup.hasAttribute('data-closed')) {
+            if (remaining > 0) schedule(() => focusPopup(remaining - 1))
+            return
+          }
           const active = document.activeElement
-          if (active !== null && popup.contains(active)) return
+          if (active !== null && popup.contains(active)) {
+            // Keep watching a moment: a late close-restore or a redraw must not leave the focus on the trigger.
+            if (remaining > 0) schedule(() => focusPopup(remaining - 1))
+            return
+          }
           if (!popoverOpen(popup.closest<HTMLElement>('[popover]') ?? popup)) {
             if (remaining > 0) schedule(() => focusPopup(remaining - 1))
             return
           }
           popup.focus({ preventScroll: true })
           KeyboardList.reveal(popup)
-          if (document.activeElement !== popup && remaining > 0) schedule(() => focusPopup(remaining - 1))
+          if (remaining > 0) schedule(() => focusPopup(remaining - 1))
         }
         const restore = () => {
           if (!current.restoreFocus) return
-          const trigger = current.triggerId === null ? null : document.getElementById(current.triggerId)
+          const triggerId = initial.triggerId ?? current.triggerId
+          const trigger = triggerId === null ? null : document.getElementById(triggerId)
           const popup = popupOf()
+          // A stale restore from the closed menu must not take the focus from a menu already reopened.
+          if (popup.isConnected && !popup.hasAttribute('data-closed')) return
           const active = document.activeElement
           const lost = active === null || active === document.body || active === popup || popup.contains(active) || !popup.isConnected
           if (!lost || trigger === null || !trigger.isConnected) return
@@ -100,15 +111,19 @@ const MenuKeyboard = Mount.makeStream(
           if (match === undefined) return
           event.preventDefault()
           event.stopPropagation()
-          Queue.offerUnsafe(queue, { value: match.value })
+          const item = [...node.querySelectorAll<HTMLElement>('[data-menu-item]')].find(element => element.getAttribute('data-menu-item') === match.value)
+          if (item !== undefined) item.click()
+          else Queue.offerUnsafe(queue, { value: match.value })
         }
         yield* Effect.acquireRelease(
           Effect.sync(() => {
             if (view !== null) view.addEventListener('keydown', onKeyDown, true)
             else document.addEventListener('keydown', onKeyDown, true)
-            schedule(() => focusPopup(4))
+            node.setAttribute('data-menu-keys', 'ready')
+            schedule(() => focusPopup(60))
             return () => {
               cancelFrame()
+              node.removeAttribute('data-menu-keys')
               if (view !== null) view.removeEventListener('keydown', onKeyDown, true)
               else document.removeEventListener('keydown', onKeyDown, true)
               if (current.restoreFocus) schedule(restore)

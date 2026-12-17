@@ -57,6 +57,40 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
       300_000,
     )
 
+    // Breaker finding B7 (plans/work/true-hmr.md): an editor's atomic save (write a temporary file, rename it over the
+    // source) blinded Node's recursive watch on Linux after the first rename, so the second save was never served.
+    it.effect(
+      'a built-in saved by an atomic rename-save twice serves both edits',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const metadata = yield* checkoutFile(launcherMetadata)
+          const served = yield* servedHome({ args: ['--hot'] })
+          assert.isTrue(yield* contributionsSay(served.call, launcherDescription), 'the launcher as booted')
+          const save = (edited: string) =>
+            Effect.gen(function* () {
+              const temporary = `${launcherMetadata}.hot-save.tmp`
+              yield* fs.writeFileString(temporary, metadata.original.replace(launcherDescription, edited))
+              yield* fs.rename(temporary, launcherMetadata)
+            })
+          const first = 'Choose a view, renamed once.'
+          yield* save(first)
+          yield* eventually(
+            contributionsSay(served.call, first).pipe(Effect.orElseSucceed(() => false)),
+            '60 seconds',
+            served.failure('the first rename-save to be served'),
+          )
+          const second = 'Choose a view, renamed twice.'
+          yield* save(second)
+          yield* eventually(
+            contributionsSay(served.call, second).pipe(Effect.orElseSucceed(() => false)),
+            '60 seconds',
+            served.failure('the second rename-save to be served'),
+          )
+        }).pipe(Effect.scoped),
+      300_000,
+    )
+
     it.effect(
       'a built-in edit whose setup throws keeps the version serving and says so in health.list; the next good save loads',
       () =>

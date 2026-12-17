@@ -15,6 +15,7 @@ export { EntryStatus, HistoryEntry, type PluginSource } from './history.ts'
 export { findNearbyFile } from './bundle-files.ts'
 export { importClosure } from './closure.ts'
 export { makeModuleGraph, type ModuleGraph } from './module-graph.ts'
+export { watchTree } from './watch-tree.ts'
 export {
   type PluginApiChildModule,
   type PluginApiLoader,

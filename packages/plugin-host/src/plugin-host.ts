@@ -26,6 +26,7 @@ import { Host, type NetworkSandboxRefused, probeNetworkWrapper, refusedWrapper, 
 import { ChildProcessSpawner } from 'effect/process'
 import * as Digest from 'effect/crypto/Digest'
 import { importClosure } from './closure.ts'
+import { watchTree } from './watch-tree.ts'
 import { type PluginEvent, pluginsForget, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
 import { type ModuleGraph, makeModuleGraph, type PluginModuleLike } from './module-graph.ts'
 import { type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from './isolation/isolated-plugin.ts'
@@ -745,7 +746,9 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   const watchSource = (source: PluginSource) =>
     Stream.unwrap(
       Effect.map(Latch.make(false), armed => {
-        const events = fs.watch(source.directory, { recursive: followsImports, onReady: () => armed.openUnsafe() }).pipe(
+        const events = watchTree({ root: source.directory, recursive: followsImports, onReady: () => armed.openUnsafe() }).pipe(
+          Stream.provideService(FileSystem.FileSystem, fs),
+          Stream.provideService(Path.Path, path),
           // Node's backend reports a path relative to the watched directory; another backend may report it absolute.
           Stream.filter(event => watchedPath(path.isAbsolute(event.path) ? path.relative(source.directory, event.path) : event.path)),
           Stream.debounce(options.debounce ?? '30 millis'),

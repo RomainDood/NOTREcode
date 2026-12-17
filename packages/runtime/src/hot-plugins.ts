@@ -1,5 +1,5 @@
 import { Host } from '@notrecode/host'
-import { importClosure, makeModuleGraph, type ModuleGraph } from '@notrecode/plugin-host'
+import { importClosure, makeModuleGraph, watchTree, type ModuleGraph } from '@notrecode/plugin-host'
 import { hotSinceVariable } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Deferred, Effect, FileSystem, Option, Path, Record, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -534,7 +534,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       )
     yield* Stream.mergeAll(
       cores.watched.map(core =>
-        fs.watch(core.directory, { recursive: core.recursive, onReady }).pipe(
+        watchTree({ root: core.directory, recursive: core.recursive, onReady }).pipe(
           Stream.map(event => (path.isAbsolute(event.path) ? event.path : path.join(core.directory, event.path))),
           Stream.filter(core.matches),
           Stream.catch(error =>
@@ -553,7 +553,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     )
     yield* Stream.mergeAll(
       packages.map(hot =>
-        fs.watch(hot.source, { recursive: true, onReady }).pipe(
+        watchTree({ root: hot.source, recursive: true, onReady }).pipe(
           Stream.map(event => ({ hot, file: path.isAbsolute(event.path) ? event.path : path.join(hot.source, event.path) })),
           Stream.filter(event => isSourceFile(path.relative(hot.source, event.file))),
           // A package whose directory cannot be watched is left out and said so; the others keep reloading.

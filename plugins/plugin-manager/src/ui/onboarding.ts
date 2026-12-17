@@ -13,6 +13,7 @@ import { Ui } from '@notrecode/web-plugin/parts'
 import { Accounts } from '@notrecode/ai-accounts/ui/accounts'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { ProjectPicker } from '@notrecode/threads/project-picker'
+import { readStart, writeStart } from '@notrecode/threads/web/start-memory'
 import { PageThemeHost, ThemeMode, themeModeLabels, themeModes } from '@notrecode/web-plugin/page-theme'
 import { SetupAddress } from './setup-address.ts'
 import { SetupFirstVisit } from './setup-first-visit.ts'
@@ -81,6 +82,15 @@ const createdThread = (output: Schema.Json): string =>
 const withProject = (input: Schema.Json, project: string): Schema.Json =>
   Option.match(decodeRecord(input), { onNone: () => input, onSome: record => ({ ...record, project }) })
 
+/** What the person picked on the theme screen: a scheme, a theme, or both; what it leaves out stays as the page paints it. */
+const ThemePick = Schema.Struct({ mode: Schema.optionalKey(ThemeMode), name: Schema.optionalKey(Schema.String) })
+
+/** The folder this browser chose last for a new thread; `''` when it chose none, or chose one on another machine. */
+const keptProject = () => {
+  const start = readStart()
+  return start.host === '' ? start.project : ''
+}
+
 const OnboardingModel = Schema.Struct({
   report: Schema.NullOr(OnboardingReport),
   /**
@@ -115,6 +125,12 @@ const OnboardingModel = Schema.Struct({
   themes: Schema.Array(ThemeCard),
   /** The theme the theme screen shows picked. */
   themeName: Schema.String,
+  /** Every theme pick of this visit, together: what is painted and saved. */
+  picked: ThemePick,
+  /** The theme's saves run one at a time: `saving` while one is in flight, `stale` when a pick came since it started. */
+  themeSave: Schema.Literals(['idle', 'saving', 'stale']),
+  /** Left was pressed: the page goes once the theme and the place are saved, and the button says so meanwhile. */
+  leaving: Schema.Boolean,
   /** The project screen's folder: `''` is the server's own; the first thread starts in it. */
   project: Schema.String,
   /** The folders trusted from the project screen this visit. */
@@ -167,10 +183,13 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
   Placed: {},
   ThemePicked: { mode: ThemeMode },
   ThemeNamePicked: { name: Schema.String },
-  ThemeSaved: { mode: ThemeMode },
+  ThemePainted: {},
+  ThemeSaved: {},
+  ThemeSaveFailed: { message: Schema.String },
   /** Skip on a setup screen: every step it still asks is skipped, then the next screen. */
   ScreenSkipped: {},
   ProjectPicked: { project: Schema.String },
+  ProjectKept: {},
   CloneRequested: { parent: Schema.String, source: Schema.String },
   CloneClosed: { path: Schema.String },
   TrustPressed: {},
@@ -299,12 +318,26 @@ export class ResumeSetup extends Command.Service<ResumeSetup>()('onboarding/Resu
   )
 }
 
+/** The theme screen's pick, painted at once: a plugin's theme through the page's own painter chunk, with its colours and picture. */
+export class PaintSetupTheme extends Command.Service<PaintSetupTheme>()('onboarding/PaintSetupTheme', {
+  args: ThemePick.fields,
+  success: OnboardingMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const host = yield* PageThemeHost
+
+      return (picked: typeof ThemePick.Type) => host.paint(picked).pipe(Effect.as(OnboardingMessage.ThemePainted()))
+    }),
+  )
+}
+
 /**
- * The theme screen's pick, a scheme or a theme: painted at once (a plugin's theme through the page's own painter chunk,
- * with its colours and picture), and saved as `web.theme` like Settings › Appearance saves it.
+ * Saves the theme screen's picks as `web.theme`, like Settings › Appearance does. The update runs one at a time: two
+ * writes in flight land in any order, and the app would open on the theme that landed last instead of the last one picked.
  */
 export class SaveSetupTheme extends Command.Service<SaveSetupTheme>()('onboarding/SaveSetupTheme', {
-  args: { mode: Schema.optionalKey(ThemeMode), name: Schema.optionalKey(Schema.String) },
+  args: ThemePick.fields,
   success: OnboardingMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -312,15 +345,31 @@ export class SaveSetupTheme extends Command.Service<SaveSetupTheme>()('onboardin
       const client = yield* KernelClient
       const host = yield* PageThemeHost
 
-      return (asked: { readonly mode?: ThemeMode | undefined; readonly name?: string | undefined }) =>
-        host.paint(asked).pipe(
-          Effect.flatMap(theme =>
-            // By id: config's contracts would make this plugin and config import each other.
-            client.invokeById('config.set', { key: 'web.theme', value: theme }).pipe(Effect.as(OnboardingMessage.ThemeSaved({ mode: theme.mode }))),
-          ),
-          Effect.catch(error => failed(error)),
+      return (picked: typeof ThemePick.Type) =>
+        // By id: config's contracts would make this plugin and config import each other.
+        Effect.suspend(() => client.invokeById('config.set', { key: 'web.theme', value: { ...host.stored(), ...picked } })).pipe(
+          Effect.as(OnboardingMessage.ThemeSaved()),
+          Effect.catch(error => Effect.succeed(OnboardingMessage.ThemeSaveFailed({ message: describeError(error) }))),
         )
     }),
+  )
+}
+
+/**
+ * Keeps the project screen's folder where the new-thread page reads it (`start-memory.ts`), as that page's own folder
+ * chip does: the app opens on it, and a reload or Finish later finds it again.
+ */
+export class KeepSetupProject extends Command.Service<KeepSetupProject>()('onboarding/KeepSetupProject', {
+  args: { project: Schema.String },
+  success: OnboardingMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ project }: { readonly project: string }) =>
+      Effect.sync(() => {
+        writeStart({ project, host: '' })
+        return OnboardingMessage.ProjectKept()
+      }),
+    ),
   )
 }
 
@@ -1372,13 +1421,13 @@ const pageView = (h: H, model: Model) => {
             .class(buttonClasses.primary)
             .children(model.running === stepKey(asked) ? 'Working…' : `${asked.action.label} and continue`)
         : Button(h, {
-            props: { type: 'button' },
+            props: { type: 'button', disabled: last && model.leaving },
             onPress: last ? OnboardingMessage.Left() : OnboardingMessage.Moved({ screen: next.id }),
           })
             .attr('id', 'setup-continue')
             .attr('data-setup-primary', own ? undefined : '')
             .class(own ? buttonClasses.secondary : buttonClasses.primary)
-            .children(screen.kind === 'welcome' ? 'Get started' : last ? (model.thread === '' ? 'Open NOTREcode' : 'See the answer') : 'Continue')
+            .children(screen.kind === 'welcome' ? 'Get started' : last ? leaveLabel(model) : 'Continue')
   return h.div
     .attr('id', 'setup-page')
     .attr('data-setup-screen', screen.id)
@@ -1394,10 +1443,10 @@ const pageView = (h: H, model: Model) => {
       h.header.class(page.top).children(
         h.span.class(page.brand).children('NOTREcode'),
         !last &&
-          Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Left() })
+          Button(h, { props: { type: 'button', disabled: model.leaving }, onPress: OnboardingMessage.Left() })
             .attr('id', 'setup-leave')
             .class(buttonClasses.ghostSm)
-            .children('Finish later'),
+            .children(model.leaving ? 'Saving…' : 'Finish later'),
       ),
       h.nav
         .attr('aria-label', 'Setup progress')
@@ -1581,6 +1630,19 @@ const view = (h: H, model: Model) => {
     )
 }
 
+/** The closing screen's button: it opens the app, on the first thread when the flow made one. */
+const leaveLabel = (model: Model) => {
+  if (model.leaving) return 'Saving…'
+  return model.thread === '' ? 'Open NOTREcode' : 'See the answer'
+}
+
+/** Leaves setup: the closing screen finishes it; every other one is Finish later, which keeps the place. */
+const leave = (model: Model) => {
+  const screens = SetupScreens.of(model.report)
+  const at = screens[SetupScreens.index(screens, model.screen)]
+  return LeaveSetup.make({ thread: model.thread, screen: at === undefined || at.kind === 'done' ? '' : at.id })
+}
+
 export const OnboardingNoDeps = OnboardingDef.make({
   init: $ =>
     $.set({
@@ -1599,7 +1661,10 @@ export const OnboardingNoDeps = OnboardingDef.make({
       theme: 'system',
       themes: ThemeCards.of([]),
       themeName: 'default',
-      project: '',
+      picked: {},
+      themeSave: 'idle',
+      leaving: false,
+      project: $.props.page === true ? keptProject() : '',
       trusted: [],
       cloning: null,
       thread: '',
@@ -1669,9 +1734,28 @@ export const OnboardingNoDeps = OnboardingDef.make({
     Moved: ($, { screen }) => $.evolve({ screen, error: '', resumed: true }).run(PlaceSetupScreen.make({ screen })),
     UrlMoved: ($, { screen }) => $.evolve({ screen, error: '' }),
     Placed: $ => $.evolve({}),
-    ThemePicked: ($, { mode }) => $.evolve({ theme: mode }).run(SaveSetupTheme.make({ mode })),
-    ThemeNamePicked: ($, { name }) => $.evolve({ themeName: name }).run(SaveSetupTheme.make({ name })),
-    ThemeSaved: ($, { mode }) => $.evolve({ theme: mode }),
+    ThemePicked: ($, { mode }) => {
+      const picked = { ...$.model.picked, mode }
+      const next = $.evolve({ theme: mode, picked, themeSave: save => (save === 'idle' ? 'saving' : 'stale') }).run(PaintSetupTheme.make(picked))
+      return $.model.themeSave === 'idle' ? next.run(SaveSetupTheme.make(picked)) : next
+    },
+    ThemeNamePicked: ($, { name }) => {
+      const picked = { ...$.model.picked, name }
+      const next = $.evolve({ themeName: name, picked, themeSave: save => (save === 'idle' ? 'saving' : 'stale') }).run(PaintSetupTheme.make(picked))
+      return $.model.themeSave === 'idle' ? next.run(SaveSetupTheme.make(picked)) : next
+    },
+    ThemePainted: $ => $.evolve({}),
+    ThemeSaved: $ => {
+      if ($.model.themeSave === 'stale') return $.evolve({ themeSave: 'saving' }).run(SaveSetupTheme.make($.model.picked))
+      const saved = $.evolve({ themeSave: 'idle' })
+      return $.model.leaving ? saved.run(leave($.model)) : saved
+    },
+    // A refused save still tries the pick made since, and never holds the person on the page.
+    ThemeSaveFailed: ($, { message }) => {
+      if ($.model.themeSave === 'stale') return $.evolve({ themeSave: 'saving' }).run(SaveSetupTheme.make($.model.picked))
+      const refused = $.evolve({ themeSave: 'idle', error: message })
+      return $.model.leaving ? refused.run(leave($.model)) : refused
+    },
     ScreenSkipped: $ => {
       const screens = SetupScreens.of($.model.report)
       const index = SetupScreens.index(screens, $.model.screen)
@@ -1682,18 +1766,19 @@ export const OnboardingNoDeps = OnboardingDef.make({
         PlaceSetupScreen.make({ screen: next }),
       )
     },
-    ProjectPicked: ($, { project }) => $.evolve({ project }),
+    ProjectPicked: ($, { project }) => $.evolve({ project }).run(KeepSetupProject.make({ project })),
+    ProjectKept: $ => $.evolve({}),
     CloneRequested: ($, { parent, source }) => $.evolve({ cloning: { parent, source } }),
-    CloneClosed: ($, { path }) => $.evolve({ cloning: null, project: current => (path === '' ? current : path) }),
+    CloneClosed: ($, { path }) =>
+      path === '' ? $.evolve({ cloning: null }) : $.evolve({ cloning: null, project: path }).run(KeepSetupProject.make({ project: path })),
     TrustPressed: $ =>
       $.evolve({ running: 'harness/trust', error: '', trusted: current => [...current, $.model.project] }).run(
         RunOnboardingAction.make({ operation: 'trust.grant', input: $.model.project === '' ? { confirm: true } : { project: $.model.project, confirm: true } }),
       ),
+    // Leaving loads the page again, which would drop a theme save in flight or still to come.
     Left: $ => {
-      const screens = SetupScreens.of($.model.report)
-      const at = screens[SetupScreens.index(screens, $.model.screen)]
-      // The closing screen finishes setup; every other one is Finish later, which keeps the place.
-      return $.run(LeaveSetup.make({ thread: $.model.thread, screen: at === undefined || at.kind === 'done' ? '' : at.id }))
+      const leaving = $.evolve({ leaving: true })
+      return $.model.themeSave === 'idle' ? leaving.run(leave($.model)) : leaving
     },
   },
   subscriptions: $ => [
@@ -1720,7 +1805,9 @@ export const Onboarding = OnboardingNoDeps.pipe(
     SkipOnboardingStep.layer,
     PlaceSetupScreen.layer,
     ResumeSetup.layer,
+    PaintSetupTheme.layer,
     SaveSetupTheme.layer,
+    KeepSetupProject.layer,
     LeaveSetup.layer,
   ]),
 )

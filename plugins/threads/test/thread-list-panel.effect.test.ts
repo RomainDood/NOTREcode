@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import Landing from '../src/ui/thread-list-landing.ts'
-import Island, { LoadThreadsPage, ReadClock, ThreadList, ThreadListLanding, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
+import Island, { LoadThreadsPage, ReadClock, RowPrefetch, ThreadList, ThreadListLanding, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
 import { listUrl } from '../src/ui/list-url.ts'
 import { phoneLandingThreads, threadListPanel } from '../src/ui-metadata.ts'
 
@@ -29,8 +29,8 @@ describe('the thread list is the threads plugin’s panel', () => {
   // Writing-plugins rule 7: two panels of the kind keep their own read and their own failure.
   it.effect('two lists keep their own state: a failed read in one leaves the other’s rows alone', () =>
     Effect.gen(function* () {
-      const first = yield* HtmlScene.make(ThreadListNoDeps, {})
-      const second = yield* HtmlScene.make(ThreadListNoDeps, {})
+      const first = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+      const second = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
       first.resolve(LoadThreadsPage, ThreadListMessage.Failed({ message: 'boom' }))
       first.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       // Two clock reads wait on a page: the init's own, and the one the received page asks for.
@@ -44,7 +44,7 @@ describe('the thread list is the threads plugin’s panel', () => {
 
   it.effect('a picked row and New thread run the page’s own commands', () =>
     Effect.gen(function* () {
-      const list = yield* HtmlScene.make(ThreadListNoDeps, {})
+      const list = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
       list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))

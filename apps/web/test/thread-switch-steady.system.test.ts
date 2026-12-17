@@ -84,9 +84,24 @@ describe('web: switching threads holds the chrome still', () => {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Answer one.'] }, { text: ['Answer two.'] }]))
           const page = yield* open(desktop)
           const shoot = (name: string) => paths.shoot(page, `chrome-r21/${name}.png`)
+          const timelineBefore = yield* Effect.promise(() => page.locator('[data-timeline-island]').first().elementHandle())
+          const composerBefore = yield* Effect.promise(() => page.locator('notre-composer-editor').first().elementHandle())
+          assert.isNotNull(timelineBefore, 'the timeline is mounted on the new-thread page')
+          assert.isNotNull(composerBefore, 'the composer is mounted on the new-thread page')
           yield* fill(page, '#message-draft', 'First thread')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Answer one.')
+          // The tab retargets from the new-thread page to the thread in place: the timeline and the composer keep their nodes.
+          if (timelineBefore !== null)
+            assert.isTrue(
+              yield* Effect.promise(() => timelineBefore.evaluate(node => node.isConnected && node === document.querySelector('[data-timeline-island]'))),
+              'the timeline stayed mounted as the first thread opened',
+            )
+          if (composerBefore !== null)
+            assert.isTrue(
+              yield* Effect.promise(() => composerBefore.evaluate(node => node.isConnected && node === document.querySelector('notre-composer-editor'))),
+              'the composer stayed mounted as the first thread opened',
+            )
           const first = threadOf(page)
           yield* Effect.promise(() => page.locator('#sidebar-new-thread').click())
           yield* fill(page, '#message-draft', 'Second thread')
@@ -98,25 +113,10 @@ describe('web: switching threads holds the chrome still', () => {
 
           assert.strictEqual(yield* statusbarHeight(page), 25, "DSH's one 25 px line, whatever its items draw")
 
-          const timelineBefore = yield* Effect.promise(() => page.locator('[data-timeline-island]').first().elementHandle())
-          const composerBefore = yield* Effect.promise(() => page.locator('notre-composer-editor').first().elementHandle())
-          assert.isNotNull(timelineBefore, 'the timeline is mounted before the switch')
-          assert.isNotNull(composerBefore, 'the composer is mounted before the switch')
           const switchTo = (thread: string, answer: string) =>
             Effect.promise(() => page.locator(`#threads [data-thread="${thread}"]`).click()).pipe(Effect.andThen(seeText(page, '#messages', answer)))
           const there = yield* recordSwitch(page, switchTo(first, 'Answer one.'), 1_500)
           assert.deepStrictEqual(there, [], 'the switch to the first thread moves or drops nothing in the chrome')
-          // A switch retargets the tab in place: the timeline and the composer keep their nodes instead of remounting.
-          if (timelineBefore !== null)
-            assert.isTrue(
-              yield* Effect.promise(() => timelineBefore.evaluate(node => node.isConnected && node === document.querySelector('[data-timeline-island]'))),
-              'the timeline stayed mounted across the switch',
-            )
-          if (composerBefore !== null)
-            assert.isTrue(
-              yield* Effect.promise(() => composerBefore.evaluate(node => node.isConnected && node === document.querySelector('notre-composer-editor'))),
-              'the composer stayed mounted across the switch',
-            )
           yield* shoot('01-switched-desktop')
           const back = yield* recordSwitch(page, switchTo(second, 'Answer two.'), 1_500)
           assert.deepStrictEqual(back, [], 'nor does the switch back')

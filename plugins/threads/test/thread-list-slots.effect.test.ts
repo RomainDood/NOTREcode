@@ -7,7 +7,7 @@ import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { slotItemChild } from '@notrecode/web-plugin/slot-items'
 import { Effect } from 'effect'
 import { ListUrl } from '../src/ui/list-url.ts'
-import { LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
+import { LoadThreadsPage, ReadClock, RowPrefetch, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
 
 /**
  * The list's own look stays its own: a picked project without a plugin in `threads.list-head` keeps the project picker,
@@ -18,7 +18,7 @@ describe('a picked project with no list head', () => {
     Effect.gen(function* () {
       // The list opens on the project, as a link or the rail leaves it.
       ListUrl.write({ project: '/h/dev/notrecode' })
-      const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -47,7 +47,7 @@ describe("an item in the list's head", () => {
       })
       yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
       ListUrl.write({ project })
-      const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))

@@ -7,7 +7,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { IslandEvents } from '@notrecode/web-plugin'
-import { LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
+import { LoadThreadsPage, ReadClock, RowPrefetch, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
 
 /**
  * The thread list is one Tab stop (Linear's lists): the row the cursor is on is the only row Tab reaches, and J/K, the
@@ -27,7 +27,7 @@ const thread = (id: string, updatedAt: number): Thread => ({
 })
 
 const loadedScene = Effect.gen(function* () {
-  const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+  const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
 
   s.resolve(
     LoadThreadsPage,

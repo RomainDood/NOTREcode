@@ -20,6 +20,7 @@ import {
   ReadClock,
   RemoveProject,
   RenameThread,
+  RowPrefetch,
   SearchThreads,
   SelectRenameTitle,
   ThreadListMessage,
@@ -105,7 +106,7 @@ const loaded = (threads: ReadonlyArray<Thread> = [], next: string | null = null)
  */
 const loadedScene = (threads: ReadonlyArray<Thread>, options: { readonly facts: 'read' | 'pending' } = { facts: 'read' }) =>
   Effect.gen(function* () {
-    const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+    const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
 
     s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -524,7 +525,7 @@ describe('the row hover card', () => {
 describe('the thread list empty drafts', () => {
   it.effect('scene: a page that names its empty threads draws a draft in Empty drafts on the first draw, under Idle never', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
       // The page is read before any fact: a thread nothing was sent in is already known to be a draft.
       s.resolve(
         LoadThreadsPage,
@@ -555,7 +556,7 @@ describe('the thread list empty drafts', () => {
 
   it.effect('scene: a thread with a running turn or an agent message is never drawn as an empty draft', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
       s.resolve(
         LoadThreadsPage,
         ThreadListMessage.ReceivedPage({

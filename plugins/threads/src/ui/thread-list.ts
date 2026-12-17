@@ -873,25 +873,36 @@ export const SelectRenameTitle = Mount.make('ThreadRenameSelectAll', { args: {} 
   }),
 )
 /** Starts the thread panel's chunks after the pointer or focus rests on a row, so the first open comes from cache. */
-const RowPrefetch = Mount.make('ThreadRowPrefetch', { args: { threadId: Schema.String } }, (node: Element, { threadId }) =>
+export const RowPrefetch = Mount.make('ThreadRowPrefetch', { args: {} }, (node: Element) =>
   Effect.sync(() => {
     let timer: ReturnType<typeof globalThis.setTimeout> | undefined
-    const run = () => {
-      timer = undefined
-      if (node.isConnected) prefetchThreadPanel(threadId)
-    }
-    const schedule = () => {
-      if (timer === undefined) timer = globalThis.setTimeout(run, 80)
-    }
+    let waiting = ''
     const cancel = () => {
-      if (timer === undefined) return
-      globalThis.clearTimeout(timer)
+      if (timer !== undefined) globalThis.clearTimeout(timer)
       timer = undefined
+      waiting = ''
     }
-    node.addEventListener('pointerenter', schedule)
-    node.addEventListener('focus', schedule)
-    node.addEventListener('pointerleave', cancel)
-    node.addEventListener('blur', cancel)
+    const schedule = (event: Event) => {
+      const target = event.target instanceof Element ? event.target.closest('[data-thread]') : null
+      const threadId = target?.getAttribute('data-thread') ?? ''
+      if (threadId === '' || threadId === waiting) return
+      cancel()
+      waiting = threadId
+      timer = globalThis.setTimeout(() => {
+        timer = undefined
+        waiting = ''
+        if (node.isConnected) prefetchThreadPanel(threadId)
+      }, 80)
+    }
+    const leave = (event: Event) => {
+      const related = event instanceof PointerEvent ? event.relatedTarget : event instanceof FocusEvent ? event.relatedTarget : null
+      if (related instanceof Node && node.contains(related)) return
+      cancel()
+    }
+    node.addEventListener('pointerover', schedule)
+    node.addEventListener('focusin', schedule)
+    node.addEventListener('pointerout', leave)
+    node.addEventListener('focusout', leave)
     return Component.noop
   }),
 )
@@ -2807,7 +2818,6 @@ const makeThreadList = (compact: boolean) =>
             .ref(rowSelectRef(thread.id))
             .attr('tabindex', thread.id === rover ? '0' : '-1')
             .class(styles.select)
-            .onMount(RowPrefetch({ threadId: thread.id }))
             .attr('data-tip', 'F2 to rename')
             .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
             .on('focus', ({ focusVisible }) => (focusVisible ? ThreadListMessage.PointedRow({ thread: thread.id }) : undefined))
@@ -3542,6 +3552,7 @@ const makeThreadList = (compact: boolean) =>
         .attr('id', 'thread-list-island')
         .attr('data-threads-panel', model.compact ? undefined : '')
         .class(classes(styles.host, phoneTargets))
+        .onMount(RowPrefetch())
         .children(list, ...sections)
     },
   })

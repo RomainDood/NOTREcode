@@ -439,7 +439,7 @@ describe('reading the context cards', () => {
         [
           ['demo.plan', 'Step 2 of 3'],
           ['demo.where', 't9'],
-          ['demo.hang', 'Could not read now'],
+          ['demo-hang.hang', 'Could not read now'],
         ],
       )
     }).pipe(Effect.scoped),

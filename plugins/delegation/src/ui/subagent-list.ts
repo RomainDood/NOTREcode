@@ -116,7 +116,7 @@ const elapsedOf = (row: ThreadSubagent, now: number): string =>
   SubagentLabels.elapsed(row.mark === 'running' ? row : { ...row, finishedAt: row.finishedAt ?? row.startedAt }, now)
 
 /** One row: its glyph, name, live step or outcome, model, time, and the ↗ that opens it. */
-export const SubagentRow = <Msg>(
+const SubagentRow = <Msg>(
   h: Html.H<Msg>,
   options: { readonly row: ThreadSubagent; readonly now: number; readonly onOpen: (row: ThreadSubagent) => Msg | undefined },
 ) => {

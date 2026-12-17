@@ -103,12 +103,13 @@ export class LoadSubagentRows extends Command.Service<LoadSubagentRows>()('subag
       const listed = (threadId: string) =>
         client.invoke(delegationThreadSubagents, { threadId }).pipe(
           Effect.map(answer => ({ rows: answer.rows, finished: answer.finished })),
-          Effect.orElseSucceed(() => ({ rows: [] as ReadonlyArray<ThreadSubagent>, finished: 0 })),
+          Effect.orElseSucceed((): ListedSubagents => ({ rows: [], finished: 0 })),
         )
       const load = Effect.gen(function* () {
         const link = yield* read
         const list = yield* listed(threadId)
         const now = yield* Clock.currentTimeMillis
+
         return { link, ...list, now }
       })
       return () =>
@@ -192,6 +193,9 @@ const ticks = wallSeconds.pipe(Stream.map(now => SubagentRowsMessage.Ticked({ no
 
 /** How many rows the expanded list shows before "Show more": the active ones and the newest settled ones. */
 const recentShown = 5
+
+/** A thread's listed subagents: its rows and how many settled recently, the failed read's fallback shape too. */
+type ListedSubagents = Pick<typeof delegationThreadSubagents.output.Type, 'rows' | 'finished'>
 
 /**
  * "3 subagents": a plain way to the turn's list, which alone says which run (subagents round 7: a second running count

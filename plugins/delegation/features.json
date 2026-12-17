@@ -90,7 +90,7 @@
         {
           "kind": "unit",
           "file": "plugins/delegation/test/subagent-rows.effect.test.ts",
-          "test": "one plain link names the turn's total, with no spinner or running count of its own, and jumps to that turn's list"
+          "test": "one plain link names the turn's total, with no spinner or running count of its own, and expands the list in place"
         },
         {
           "kind": "unit",
@@ -248,17 +248,17 @@
         {
           "kind": "unit",
           "file": "plugins/delegation/test/results-notice.effect.test.ts",
-          "test": "one line for the report: how many reported back, how many failed, and when; no row per child"
+          "test": "one report names each subagent, its outcome and its one-line result; a press opens its thread"
         },
         {
           "kind": "unit",
           "file": "plugins/delegation/test/results-notice.effect.test.ts",
-          "test": "a report of a turn's subagents is a quiet link to that turn's list, which already counts them"
+          "test": "a lone report of a turn's subagents is a quiet link to that turn's list, with the subagents listed under it"
         },
         {
           "kind": "unit",
           "file": "plugins/delegation/test/results-notice.effect.test.ts",
-          "test": "a failed or stopped child counts as failed; a resumed child keeps its line and Open thread"
+          "test": "a resumed child keeps its line and Open thread"
         },
         {
           "kind": "unit",

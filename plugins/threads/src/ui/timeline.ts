@@ -816,12 +816,13 @@ const errorLineOf = (output: Json | undefined, depth = 0): string => {
     }
     return ''
   }
+  // SAFETY: `output` is decoded Json, and the checks above left only a JSON object here, so its own property is Json or undefined.
   const pick = (key: string): Json | undefined => Object.getOwnPropertyDescriptor(output, key)?.value as Json | undefined
   for (const key of ['message', 'reason', 'error', 'detail', 'hint']) {
     const found = errorLineOf(pick(key), depth + 1)
     if (found !== '') return found
   }
-  const stderr = pick('stderr')
+  const stderr: Json | undefined = pick('stderr')
   if (typeof stderr === 'string') {
     const line = firstNonEmptyLine(stderr)
     if (line !== '') return line
@@ -830,9 +831,9 @@ const errorLineOf = (output: Json | undefined, depth = 0): string => {
     const found = errorLineOf(pick(key), depth + 1)
     if (found !== '') return found
   }
-  const exitCode = pick('exitCode')
+  const exitCode: Json | undefined = pick('exitCode')
   if (typeof exitCode === 'number' && exitCode !== 0) return `exit ${String(exitCode)}`
-  const tag = pick('_tag')
+  const tag: Json | undefined = pick('_tag')
   return typeof tag === 'string' ? tag : ''
 }
 

@@ -45,6 +45,7 @@ const loaded = (rows: ReadonlyArray<ThreadSubagent>, finished: number, now = 10_
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(SubagentsCardNoDeps, {})
     s.expectHas(LoadCard.make()).resolve(LoadCard, SubagentsCardMessage.Loaded({ rows: [...rows], finished, now }))
+
     return s
   })
 

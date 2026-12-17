@@ -20,7 +20,14 @@ import { SubagentList } from './subagent-list.ts'
  * otherwise) and on a live wall-second tick while one runs.
  */
 
-const empty = { rows: [] as ReadonlyArray<ThreadSubagent>, count: 0, running: 0, finished: 0, runningText: '', finishedText: '' }
+const empty: typeof delegationThreadSubagents.output.Type = {
+  rows: [],
+  count: 0,
+  running: 0,
+  finished: 0,
+  runningText: '',
+  finishedText: '',
+}
 
 export const SubagentsCardMessage = UiSchema.TaggedEnum({
   Loaded: { rows: Schema.Array(ThreadSubagent), finished: Schema.Number, now: Schema.Number },
@@ -44,6 +51,7 @@ export class LoadCard extends Command.Service<LoadCard>()('subagents-card/Load',
           : Effect.gen(function* () {
               const now = yield* Clock.currentTimeMillis
               const answer = yield* client.invoke(delegationThreadSubagents, { threadId }).pipe(Effect.orElseSucceed(() => empty))
+
               return SubagentsCardMessage.Loaded({ rows: answer.rows, finished: answer.finished, now })
             }).pipe(
               Effect.match({

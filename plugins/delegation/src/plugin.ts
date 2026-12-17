@@ -1019,12 +1019,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const messages = yield* turnMessages(threadId, 0, 2)
           const launching = CallSubagents.launchingRuns(messages).slice(0, 8)
           const cli = yield* Effect.gen(function* () {
-            if (launching.length === 0) return [] as ReadonlyArray<TurnChild>
+            if (launching.length === 0) return []
             const map = yield* views
             const now = yield* Clock.currentTimeMillis
             const runs = yield* Effect.forEach(launching, runId => Effect.map(Effect.option(kernel.invoke(runsGet, { runId })), run => ({ runId, run })), {
               concurrency: 6,
             })
+
             return runs.flatMap(({ runId, run }) =>
               cliTurnChildren({
                 messages,

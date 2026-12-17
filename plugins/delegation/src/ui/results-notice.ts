@@ -35,8 +35,20 @@ const clockOf = (at: number, now: number): string => {
 }
 
 /** What a subagent's run ended as, in one word: the same words the turn's subagent list uses. */
-const outcomeWord = (state: string): string =>
-  state === 'completed' ? 'Done' : state === 'failed' ? 'Failed' : state === 'cancelled' ? 'Stopped' : state === 'unknown' ? 'Unknown' : state
+const outcomeWord = (state: string): string => {
+  switch (state) {
+    case 'completed':
+      return 'Done'
+    case 'failed':
+      return 'Failed'
+    case 'cancelled':
+      return 'Stopped'
+    case 'unknown':
+      return 'Unknown'
+    default:
+      return state
+  }
+}
 
 /** The first line that carries words, whitespace folded, clipped: a markdown heading alone is a title, not the answer. */
 const oneLineText = (text: string, max: number): string => {

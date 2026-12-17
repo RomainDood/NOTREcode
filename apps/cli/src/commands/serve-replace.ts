@@ -93,6 +93,8 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
   /** The test owner pipe this command holds: the successor inherits it, so the test that started this owns that one too. */
   readonly ownerPipe: boolean
   readonly hot: boolean
+  /** The user profile the next server boots with (`--profile` on this command or the running server's environment). */
+  readonly profile: string | undefined
 }) {
   const out = yield* Output
   const settings = yield* CliSettings
@@ -104,9 +106,14 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
   const logOffset = yield* RestartFailures.logSize(path.join(home, 'logs', 'serve.log'))
   const started =
     unit === undefined
-      ? yield* startSuccessor({ home, url: options.live.url, previousPid: options.live.pid, hot: options.hot, ownerPipe: options.ownerPipe }).pipe(
-          Effect.mapError(cliErrors.renderError),
-        )
+      ? yield* startSuccessor({
+          home,
+          url: options.live.url,
+          previousPid: options.live.pid,
+          hot: options.hot,
+          profile: options.profile,
+          ownerPipe: options.ownerPipe,
+        }).pipe(Effect.mapError(cliErrors.renderError))
       : yield* startUnderUnit({ live: options.live, unit, home })
   const nextLabel =
     started.nextPid === undefined ? `the next \`notre serve\` ${unit ?? ''}`.trim() : `the next \`notre serve\` (pid ${String(started.nextPid)})`

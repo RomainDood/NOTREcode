@@ -9,7 +9,14 @@ const entryWords = (host: HostShape) =>
 
 /** A local process starts its own entry, never executable words supplied over the operation wire. */
 export const startSuccessor = Effect.fn('serve restart start')(
-  function* (options: { readonly home: string; readonly url: string; readonly previousPid: number; readonly ownerPipe: boolean; readonly hot: boolean }) {
+  function* (options: {
+    readonly home: string
+    readonly url: string
+    readonly previousPid: number
+    readonly ownerPipe: boolean
+    readonly hot: boolean
+    readonly profile?: string | undefined
+  }) {
     const host = yield* Host
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -31,7 +38,9 @@ export const startSuccessor = Effect.fn('serve restart start')(
     const quotedLog = Result.getOrThrow(CommandLine.quote(log, { format: 'posix' }))
     const env = Record.filter(yield* host.env, (value): value is string => value !== undefined)
     env['NOTRECODE_HOME'] = options.home
+    if (options.profile !== undefined) env['NOTRECODE_PROFILE'] = options.profile
     for (const key of ['NOTRECODE_PROFILE', 'NOTRECODE_SAFE']) {
+      if (key === 'NOTRECODE_PROFILE' && options.profile !== undefined) continue
       const value = yield* Config.option(Config.String(key)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
       if (Option.isSome(value)) env[key] = value.value
     }

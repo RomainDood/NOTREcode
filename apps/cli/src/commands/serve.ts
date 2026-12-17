@@ -17,7 +17,7 @@ import {
   uiExposure,
 } from '@notrecode/runtime'
 import { webLogin, webRequestAccess } from '@notrecode/web-auth/contracts'
-import { Array, Config, Deferred, Effect, Exit, Option, Path, PubSub, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
+import { Array, Config, ConfigProvider, Deferred, Effect, Exit, Option, Path, PubSub, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
 import { browserOpen, type BrowserOpener } from '../browser-open.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
@@ -51,6 +51,8 @@ export interface ServeOptions {
   readonly opener?: BrowserOpener
   /** `--hot`: a built-in plugin's source saved in this checkout reloads in this server, no restart (`hot-plugins.ts`). */
   readonly hot?: boolean
+  /** `--profile`: the user profile this server boots with (`serve install` writes it into the unit). */
+  readonly profile?: string | undefined
 }
 
 /** What `web.login` answers (its link, QR and warnings): minted by this server, or by the one already running (`./login-link.ts`). */
@@ -397,7 +399,7 @@ const announceRunning = Effect.fn('serve already running')(function* (options: {
  * a one-use link and exits 0, and any other build (or any build with `--restart`) is replaced by a successor on this CLI's
  * build that takes the port over while the old one finishes its turns, then the version change and a link are printed.
  */
-export const runServe = Effect.fn('serve run')(function* (options: ServeOptions) {
+const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
   const opener = options.opener ?? browserOpen.open
   // A runtime with no project loads no file or shell tools (tools-core stays off for every thread), so serving from
   // $HOME or the installation home silently breaks every agent turn. Refuse before claiming or replacing a live server.
@@ -433,6 +435,7 @@ export const runServe = Effect.fn('serve run')(function* (options: ServeOptions)
       opener,
       ownerPipe: Option.isSome(pipeLoss),
       hot: options.hot === true || live.value.hot,
+      profile: options.profile,
     })
   }
   const takeover = options.successor === true
@@ -470,6 +473,7 @@ export const runServe = Effect.fn('serve run')(function* (options: ServeOptions)
       address,
       ownerPipe: Option.isSome(pipeLoss),
       hot: options.hot === true,
+      profile: options.profile,
       draining,
       servingAgain,
     })
@@ -590,3 +594,17 @@ export const runServe = Effect.fn('serve run')(function* (options: ServeOptions)
   // listener, no claim and no record behind, and the losing side is interrupted through those same finalizers.
   return yield* Option.match(ownerLoss, { onNone: () => bounded, onSome: loss => Effect.raceFirst(bounded, loss) })
 })
+
+/**
+ * `notre serve --profile <name>`: the profile the installed unit writes after `serve` boots this process under the same
+ * provider `notre --profile <name> serve` injects, so config loading, the successor and the takeover all see one name.
+ */
+export const runServe = (options: ServeOptions) => {
+  const profile = options.profile
+  if (profile === undefined || profile === '') return runServeWith(options)
+  return Effect.flatMap(ConfigProvider.ConfigProvider, current =>
+    runServeWith(options).pipe(
+      Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.orElse(ConfigProvider.fromEnv({ env: { NOTRECODE_PROFILE: profile } }), current)),
+    ),
+  )
+}

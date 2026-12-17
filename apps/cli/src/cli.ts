@@ -245,6 +245,11 @@ const serve = Command.make(
         'From a source checkout: reload a built-in plugin in this server when its source is saved, keeping every connection and run. An edit that fails keeps the version serving and shows in notre health list.',
       ),
     ),
+    profile: Flag.optional(Flag.String('profile')).pipe(
+      Flag.withDescription(
+        'User profile the server boots with (`--profile <name>`), as the installed unit passes it; refused when nothing declares that name. `notre --profile <name> serve` works too.',
+      ),
+    ),
     open: Flag.Boolean('open').pipe(Flag.withDefault(false), Flag.withDescription('Open the one-use login link in the default browser once it is printed.')),
   },
   config =>
@@ -258,6 +263,7 @@ const serve = Command.make(
           successor: config.successor,
           open: config.open,
           hot: config.hot,
+          profile: Option.getOrUndefined(config.profile),
         }),
     ),
 ).pipe(described('serve'), Command.withSubcommands([serveInstall]))

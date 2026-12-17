@@ -320,6 +320,7 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
   readonly address: Deferred.Deferred<string>
   readonly ownerPipe: boolean
   readonly hot: boolean
+  readonly profile?: string | undefined
   readonly draining: Ref.Ref<boolean>
   readonly servingAgain: PubSub.PubSub<void>
 }) {
@@ -356,7 +357,14 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
     const url = yield* Deferred.await(options.address)
     const path = yield* Path.Path
     const offset = yield* RestartFailures.logSize(path.join(options.home, 'logs', 'serve.log'))
-    const started = yield* startSuccessor({ home: options.home, url, previousPid: host.pid, ownerPipe: options.ownerPipe, hot: options.hot })
+    const started = yield* startSuccessor({
+      home: options.home,
+      url,
+      previousPid: host.pid,
+      ownerPipe: options.ownerPipe,
+      hot: options.hot,
+      profile: options.profile,
+    })
     yield* Effect.forkIn(watchSuccessor({ pid: started.nextPid, log: started.log, offset }), scope)
 
     return started

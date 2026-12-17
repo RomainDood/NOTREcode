@@ -141,7 +141,7 @@ const bucketOf = (kind: PreviewKind): Exclude<KindFilter, ''> => {
 }
 
 /** The source messages of the stored files, keyed by artifact URI (newest message first, as `artifacts.media` orders). */
-const sourcesOf = (items: ReadonlyArray<MediaItem>): Readonly<Record<string, DeliverableSource>> => {
+const sourcesOf = (items: ReadonlyArray<MediaItem>) => {
   const sources: Record<string, DeliverableSource> = {}
   for (const item of items) {
     if (sources[item.uri] !== undefined) continue
@@ -226,11 +226,14 @@ const effectiveThread = (model: Pick<Model, 'thread' | 'threadFilter'>): string 
 const listKey = (options: { readonly thread: string; readonly kind: KindFilter; readonly query: string }): string =>
   `${options.thread}\n${options.kind}\n${options.query.trim().toLowerCase()}`
 
+/** The media index slice the panel reads: the files and their source messages. */
+type MediaIndex = { readonly items: ReadonlyArray<MediaItem> }
+
 /** The media index of the panel's scope: what links each stored artifact to its source message. */
 const readSources = (client: Context.Service.Shape<typeof KernelClient>, thread: string) =>
   client
     .invoke(artifactsMedia, thread === '' ? { limit: mediaLimit } : { thread, limit: mediaLimit })
-    .pipe(Effect.orElseSucceed((): { readonly items: ReadonlyArray<MediaItem> } => ({ items: [] })))
+    .pipe(Effect.orElseSucceed((): MediaIndex => ({ items: [] })))
     .pipe(Effect.map(page => sourcesOf(page.items)))
 
 /** `artifacts.list` plus `artifacts.media`: the newest page of this panel's scope and its source messages. */

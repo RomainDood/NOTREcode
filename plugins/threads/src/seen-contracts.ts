@@ -38,7 +38,10 @@ export const threadsSee = defineOperation({
   exposure: ['ui'],
   description:
     "Records that the caller read a thread up to message `seq`; it only moves forward. It runs only when a client shows the thread's newest messages to its reader; it changes nothing another reader sees.",
-  input: Schema.Struct({ thread: Schema.String, seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  input: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
+    seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({ description: 'The newest message seq the caller saw; the place only moves forward.' }),
+  }),
   output: ThreadSeen,
   error: ReadError,
 })

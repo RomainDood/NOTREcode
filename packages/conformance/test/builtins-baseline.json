@@ -1,5 +1,4 @@
 {
-  "threads": ["exposure-classified"],
   "runs": ["writes-say-when", "exposure-classified"],
   "tracing": ["exposure-classified"],
   "delegation": ["exposure-classified"],

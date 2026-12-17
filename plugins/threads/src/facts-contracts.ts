@@ -179,10 +179,12 @@ export const threadsMark = defineOperation({
   description:
     "Pins or unpins a thread, marks it done or not, snoozes it until a time (`snoozedUntil`, epoch ms; `null` wakes it) or marks it unread (`unread: true`) — the caller's own marks, as the thread list's row menu does. Runs only when the user asked.",
   input: Schema.Struct({
-    thread: Schema.String,
-    pinned: Schema.optionalKey(Schema.Boolean),
-    done: Schema.optionalKey(Schema.Boolean),
-    snoozedUntil: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+    thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
+    pinned: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Pin the thread (`true`) or unpin it (`false`).' }),
+    done: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Mark the thread done (`true`) or not (`false`).' }),
+    snoozedUntil: Schema.optionalKey(Schema.NullOr(Schema.Number)).annotate({
+      description: 'Snooze the thread until this epoch time in ms; `null` wakes it.',
+    }),
     /** `true` moves the caller's place back before the newest message someone else posted (DSH's Mark unread). */
     unread: Schema.optionalKey(Schema.Literal(true)),
   }),

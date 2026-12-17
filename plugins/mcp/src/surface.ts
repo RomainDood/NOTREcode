@@ -133,11 +133,11 @@ const selectSurface = (options: {
 
 /** `tools.surface`: the exposed list cut to what the channel lists now. */
 const surfaceOf = Effect.fn('surface of')(function* (input: ToolsSurfaceInput, configured: Partial<Record<SurfaceChannel, ToolSurface>>) {
-  const filters: { -readonly [Key in 'include' | 'exclude' | 'channel']?: ToolsListInput[Key] } = {
-    channel: input.channel === 'mcp' ? 'mcp' : 'palette',
-  }
-  if (input.include !== undefined) filters.include = input.include
-  if (input.exclude !== undefined) filters.exclude = input.exclude
+  const filters = {
+    channel: input.channel === 'mcp' ? ('mcp' as const) : ('palette' as const),
+    ...(input.include === undefined ? {} : { include: input.include }),
+    ...(input.exclude === undefined ? {} : { exclude: input.exclude }),
+  } satisfies ToolsListInput
   const { tools } = yield* listTools(filters)
 
   return selectSurface({ channel: input.channel, tools, surface: input.surface ?? configured[input.channel], client: input.client, view: input.view })

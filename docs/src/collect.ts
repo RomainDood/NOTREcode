@@ -71,9 +71,9 @@ const ConfigRegistry = Schema.Struct({
 })
 type ConfigRegistry = typeof ConfigRegistry.Type
 
-/** A classification entry (`tools.exposed`): a tool, a resource, or an operation kept internal with the reason. */
+/** A classification entry (`tools.exposed`): a tool, a resource, a page-only view, or an operation kept internal with the reason. */
 const ExposureEntry = Schema.Struct({
-  _tag: Schema.Literals(['Tool', 'Resource', 'Internal']),
+  _tag: Schema.Literals(['Tool', 'Resource', 'Internal', 'View']),
   operation: Schema.optionalKey(Schema.String),
   reason: Schema.optionalKey(Schema.String),
   read: Schema.optionalKey(Schema.String),

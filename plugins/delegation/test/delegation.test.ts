@@ -131,7 +131,7 @@ const session = <A, E>(
       description: 'Scripted models.',
       enabledByDefault: true,
       config: NoConfig,
-      plugins: () => [modelsPlugin(), scriptedModels({ turns })],
+      plugins: () => [modelsPlugin(), scriptedModels({ turns, models: ['default', 'lead'] })],
     }),
     builtin({
       id: 'agent-loop',
@@ -1480,6 +1480,59 @@ describe('a delegation over a turn’s MCP gateway', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs the holding turn and its child.
+    20_000,
+  )
+})
+
+const decodeTurnModel = Schema.decodeUnknownOption(Schema.Struct({ model: Schema.optionalKey(Schema.String) }))
+
+describe('the model a delegation hands its child', () => {
+  // 2026-12-19: since an MCP delegation inherits the thread's running turn, a Claude Code turn delegating to a codex agent
+  // handed it `claude-code/…`, which the codex runtime refused (`codex-model`) before any child started.
+  it.live(
+    'is the calling turn’s only for a child of the same agent; another agent keeps its own',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'lead on its own model' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Hold the thread while the children start.' }] })
+            yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'holder', model: 'scripted/lead' })
+            yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => message.parts.some(part => part._tag === 'ToolCall' && part.tool === 'fixture.hold')),
+              Stream.runHead,
+            )
+            const gateway = { participant: { id: 'mcp:claude-code', kind: 'mcp' as const }, scope: { thread: thread.id }, correlationId: 'mcp:random' }
+            const delegated = yield* kernel
+              .invoke(agentDelegate, {
+                tasks: [
+                  { task: 'Task: answer briefly', title: 'other agent', agent: 'worker' },
+                  { task: 'Task: hold the line', title: 'same agent' },
+                ],
+              })
+              .pipe(Effect.provideService(CurrentInvocation, gateway))
+            const modelOf = (title: string) =>
+              Effect.gen(function* () {
+                const child = delegated.children.find(each => each.title === title)
+                assert.isDefined(child)
+                const run = yield* kernel.invoke(runsGet, { runId: child?.runId ?? '' })
+
+                return Option.getOrUndefined(Option.flatMap(decodeTurnModel(run.input), input => Option.fromNullishOr(input.model)))
+              })
+            assert.notStrictEqual(yield* modelOf('other agent'), 'scripted/lead', 'another agent never runs the calling turn’s model')
+            assert.strictEqual(yield* modelOf('same agent'), 'scripted/lead', 'a child of the calling agent inherits its model')
+            yield* Deferred.succeed(released, undefined)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released), fullAccess],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs the holding turn and its children.
     20_000,
   )
 })

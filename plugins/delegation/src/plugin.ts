@@ -456,7 +456,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   withInvocation({ ...invocation, participant: { id: `delegation:${parentId}`, kind: 'automation', onBehalfOf: invocation.participant } }),
                 )
               : post
-            const model = task.model ?? Option.getOrUndefined(Option.map(turn, value => value.model))
+            // The calling turn's model goes only to a child of that same agent: another agent runs its own configured model,
+            // and a Claude Code turn's `claude-code/…` id handed to a codex agent was refused before the child started.
+            const model =
+              task.model ??
+              Option.getOrUndefined(
+                Option.map(
+                  Option.filter(turn, value => value.agent === agent),
+                  value => value.model,
+                ),
+              )
             // The run id is chosen here, so the wake trigger can watch it before the child starts (agent.run takes it).
             const runId = WallClock.randomId()
             yield* sql`INSERT INTO delegations (child_thread, parent_thread, run_id, agent, title, task, depth, created_at, parent_run)
